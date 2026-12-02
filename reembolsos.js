@@ -28,6 +28,20 @@
   const usAIso = v => { const m = String(v || "").match(/^(\d{2})\/(\d{2})\/(\d{4})$/); return m ? m[3] + "-" + m[1] + "-" + m[2] : ""; };
   const ordenFecha = v => usAIso(v) || "9999";
   const total = r => Math.round((r.items || []).reduce((t, i) => t + Number(i.amount || 0), 0) * 100) / 100;
+  // Gasto nuevo, ya dividido si el empleado tiene división automática.
+  const lineaNueva = () => {
+    const it = { id: nuevoId(), date: "", place: "", concept: "", account: "", center: "", amount: 0 };
+    const div = (session() || {}).autoSplit;
+    if (Array.isArray(div) && div.length >= 2) { it.centerSplits = div.map(p => ({ center: p.center, amount: 0 })); it.autoPct = div.map(p => p.pct); }
+    return it;
+  };
+  const repartirLinea = it => {
+    if (!Array.isArray(it.autoPct) || !dividido(it) || it.autoPct.length !== it.centerSplits.length) return;
+    const total = Math.round(Number(it.amount || 0) * 100);
+    const partes = it.autoPct.map(p => Math.round(total * p / 100));
+    partes[0] += total - partes.reduce((a, b) => a + b, 0);
+    it.centerSplits.forEach((c, k) => { c.amount = partes[k] / 100; });
+  };
   const hoyUs = () => { const d = new Date(); return String(d.getMonth() + 1).padStart(2, "0") + "/" + String(d.getDate()).padStart(2, "0") + "/" + d.getFullYear(); };
   const dividido = i => Array.isArray(i.centerSplits) && i.centerSplits.length > 0;
   const centrosDe = i => dividido(i) ? i.centerSplits.map(c => c.center).filter(Boolean).join(" + ") : (i.center || "");
@@ -135,7 +149,7 @@
 
   window.reembolsoNuevo = function () {
     const sess = session() || {};
-    actual = { id: nuevoId(), ownerName: sess.name || "", name: "", requestDate: hoyUs(), status: "Borrador", createdAt: new Date().toISOString(), items: [{ id: nuevoId(), date: "", place: "", concept: "", account: "", center: "", amount: 0 }] };
+    actual = { id: nuevoId(), ownerName: sess.name || "", name: "", requestDate: hoyUs(), status: "Borrador", createdAt: new Date().toISOString(), items: [lineaNueva()] };
     pintarUsuario();
   };
   window.reembolsoAbrir = id => { actual = lista.find(r => r.id === id) || null; pintarUsuario(); };
@@ -156,7 +170,7 @@
     const r = lista.find(x => x.id === id); if (!r) return;
     actual = r; pintarUsuario(); window.reembolsoFirmar();
   };
-  window.reembolsoAgregar = function () { actual.items.push({ id: nuevoId(), date: "", place: "", concept: "", account: "", center: "", amount: 0 }); pintarUsuario(); guardarLuego(); };
+  window.reembolsoAgregar = function () { actual.items.push(lineaNueva()); pintarUsuario(); guardarLuego(); };
   window.reembolsoQuitarLinea = function (id) {
     if (!confirm("¿Quitar este gasto del reembolso?")) return;
     actual.items = actual.items.filter(i => i.id !== id); pintarUsuario(); guardarLuego();
@@ -167,6 +181,7 @@
     else if (campo === "amount") it.amount = Math.round(Number(valor || 0) * 100) / 100;
     else it[campo] = valor;
     if (campo === "account") it.accountCode = codigoCuenta(valor);
+    if (campo === "amount") repartirLinea(it);
     if (campo === "amount" && dividido(it)) pintarUsuario();
     const t = document.getElementById("reembolsoTotal"); if (t) t.textContent = dinero(total(actual));
     const t2 = document.getElementById("reembolsoTotalArriba"); if (t2) t2.textContent = dinero(total(actual));
@@ -195,17 +210,18 @@
   };
   window.reembolsoSinDividir = function (id) {
     const it = linea(id); if (!it) return;
-    it.center = (it.centerSplits || [])[0]?.center || ""; delete it.centerSplits; pintarUsuario(); guardarLuego();
+    it.center = (it.centerSplits || [])[0]?.center || ""; delete it.centerSplits; delete it.autoPct; pintarUsuario(); guardarLuego();
   };
-  window.reembolsoSplitAgregar = function (id) { const it = linea(id); if (!it) return; it.centerSplits.push({ center: "", amount: 0 }); pintarUsuario(); guardarLuego(); };
+  window.reembolsoSplitAgregar = function (id) { const it = linea(id); if (!it) return; delete it.autoPct; it.centerSplits.push({ center: "", amount: 0 }); pintarUsuario(); guardarLuego(); };
   window.reembolsoSplitQuitar = function (id, k) {
     const it = linea(id); if (!it) return;
-    it.centerSplits.splice(k, 1);
+    it.centerSplits.splice(k, 1); delete it.autoPct;
     if (it.centerSplits.length < 2) { window.reembolsoSinDividir(id); return; }
     pintarUsuario(); guardarLuego();
   };
   window.reembolsoSplitCampo = function (id, k, campo, valor) {
     const it = linea(id); if (!it || !it.centerSplits[k]) return;
+    delete it.autoPct;
     it.centerSplits[k][campo] = campo === "amount" ? Math.round(Number(valor || 0) * 100) / 100 : valor;
     pintarUsuario(); guardarLuego();
   };

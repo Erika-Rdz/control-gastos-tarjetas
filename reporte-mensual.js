@@ -552,21 +552,37 @@
     pintarAdmin();
   }
 
+  let mesAdmin = "";
+  window.reportesMes = m => { mesAdmin = m; pintarAdmin(); };
+  // Renglón de encabezado de cada mes, con totales y el layout SAP del mes.
+  function filaMes(p, lista) {
+    const del = lista.filter(r => r.period === p);
+    const acept = del.filter(r => r.status === "Aceptado");
+    const tot = del.reduce((a, r) => a + Number(r.total || 0), 0);
+    return `<tr style="background:#E6F1EE"><td colspan="7" style="padding:10px 8px"><div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">`
+      + `<b style="font-size:16px">📅 ${etiquetaMes(p)}</b><span>${del.length} reporte(s) · USD ${dinero(tot)} · ${acept.length} aceptado(s)</span>`
+      + `<button class="split-btn" style="margin-left:auto" onclick="reporteSapMes('${p}')" title="Un solo Excel con todos los reportes aceptados del mes">📤 Layout SAP del mes</button></div></td></tr>`;
+  }
+
   function pintarAdmin() {
     if (!esAdmin()) return;
     const sec = document.getElementById("reportes");
     if (!sec) return;
     let box = document.getElementById("reportesRecibidosBox");
     if (!box) { box = document.createElement("div"); box.className = "box"; box.id = "reportesRecibidosBox"; sec.insertBefore(box, sec.children[1] || null); }
-    const lista = [...recibidos].sort((a, b) => String(b.signedAt).localeCompare(String(a.signedAt)));
-    const pendientes = lista.filter(r => r.status === "Enviado").length;
+    const todos = [...recibidos].sort((a, b) => String(b.period).localeCompare(String(a.period)) || String(a.employee).localeCompare(String(b.employee)));
+    const pendientes = todos.filter(r => r.status === "Enviado").length;
+    const meses = [...new Set(todos.map(r => r.period))];
+    if (mesAdmin && !meses.includes(mesAdmin)) mesAdmin = "";
+    const lista = todos.filter(r => !mesAdmin || r.period === mesAdmin);
     const etiqueta = (st, r) => st === "Aceptado" ? '<b style="color:#2F7A68">Aceptado</b>' : st === "Devuelto" ? '<b style="color:#A13A3A">Devuelto</b>' : st === CON_JEFE ? `<b style="color:#5F6E70">⏳ Esperando autorización de ${esc(r.bossName || "su jefe")}</b>` : '<b style="color:#A9741F">Por revisar</b>';
     const aprobacion = r => r.bossApprovedName ? `<br><small style="color:#2F7A68">✔ Autorizó ${esc(r.bossApprovedName)} · ${fechaHora(r.bossApprovedAt)}</small>` : "";
     box.innerHTML = `<h3>📨 Reportes mensuales recibidos ${pendientes ? `(${pendientes} por revisar)` : ""}</h3>`
       + `<p>Reportes firmados por los empleados. Los de empleados con jefe asignado llegan aquí para revisión cuando el jefe los autoriza. El PDF incluye el reporte y todos sus comprobantes.</p>`
-      + `<button class="split-btn" onclick="reportesActualizar()">🔄 Actualizar</button>`
+      + `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="split-btn" onclick="reportesActualizar()">🔄 Actualizar</button>`
+      + `<b>Mes:</b><select class="expense-select" style="width:auto" onchange="reportesMes(this.value)"><option value="">Todos los meses</option>${meses.map(m => `<option value="${m}" ${m === mesAdmin ? "selected" : ""}>${etiquetaMes(m)}</option>`).join("")}</select></div>`
       + (lista.length ? `<div style="overflow-x:auto"><table style="margin-top:10px"><thead><tr><th>Empleado</th><th>Mes</th><th style="text-align:right">Movimientos</th><th style="text-align:right">Total USD</th><th>Firmado</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>`
-        + lista.map(r => `<tr><td>${esc(r.employee)}</td><td>${etiquetaMes(r.period)}</td><td style="text-align:right">${r.count}</td><td style="text-align:right">${dinero(r.total)}</td>`
+        + lista.map((r, k) => (k === 0 || lista[k - 1].period !== r.period ? filaMes(r.period, lista) : "") + `<tr><td>${esc(r.employee)}</td><td>${etiquetaMes(r.period)}</td><td style="text-align:right">${r.count}</td><td style="text-align:right">${dinero(r.total)}</td>`
           + `<td>${esc(r.signedName)}<br><small>${fechaHora(r.signedAt)}</small>${aprobacion(r)}</td><td>${etiqueta(r.status, r)}${r.reviewComment ? "<br><small>" + (r.reviewedByName ? esc(r.reviewedByName) + ": " : "") + esc(r.reviewComment) + "</small>" : ""}</td>`
           + `<td style="white-space:nowrap"><button class="split-btn" onclick="reporteAdmin('${q(r.id)}','pdf')">⬇️ PDF</button> <button class="split-btn" onclick="reporteAdmin('${q(r.id)}','xlsx')">⬇️ Excel</button>`
           + (r.status === "Enviado" ? ` <button class="split-btn" onclick="reporteRevisar('${q(r.id)}','Aceptado')">✅ Aceptar</button> <button class="split-btn" onclick="reporteRevisar('${q(r.id)}','Devuelto')">↩️ Devolver</button>` : "")
@@ -642,6 +658,92 @@
       };
     });
   }
+  // Escribe una hoja con el formato SAP para un reporte; regresa la suma de renglones y los avisos.
+  function hojaSap(wb, nombreHoja, r, enc) {
+    const { filas, avisos } = renglonesSap(r);
+    const ws = wb.addWorksheet(nombreHoja);
+    ws.columns = [{ width: 16 }, { width: 22 }, { width: 10 }, { width: 60 }, { width: 14 }];
+    const f = { name: "Calibri", size: 11 }, b = { ...f, bold: true };
+    [["Invoice date", enc.inv, "mm/dd/yyyy"], ["Posting date", enc.post, "mm/dd/yyyy"], ["Reference", enc.ref], ["Amount", enc.amt, "#,##0.00"], ["Text", enc.txt]].forEach((e, k) => {
+      const row = ws.getRow(k + 1);
+      row.getCell(1).value = e[0]; row.getCell(1).font = b;
+      row.getCell(2).value = e[1]; row.getCell(2).font = f; if (e[2]) row.getCell(2).numFmt = e[2];
+    });
+    const H = 7;
+    ["G/L acct", "Amount in doc. curr.", "Tax", "Text", "Cost center"].forEach((t2, k) => { const c = ws.getRow(H).getCell(k + 1); c.value = t2; c.font = b; });
+    filas.forEach((x, k) => {
+      const row = ws.getRow(H + 1 + k);
+      row.getCell(1).value = x.cuenta; row.getCell(2).value = x.importe; row.getCell(2).numFmt = "0.00";
+      row.getCell(3).value = "I0"; row.getCell(4).value = x.texto; row.getCell(5).value = x.centro;
+      for (let c = 1; c <= 5; c++) row.getCell(c).font = f;
+    });
+    return { suma: Math.round(filas.reduce((a, x) => a + x.importe, 0) * 100) / 100, avisos };
+  }
+  const textoMes = r => { const m = String(r.period || "").split("-")[1]; return ("Credit card " + (m ? m + "." + String(ultimoDia(r.period)).padStart(2, "0") : "") + " " + (r.employee || "")).trim(); };
+
+  // Layout SAP de todo el mes: una hoja por empleado (cada una es un documento) y una hoja de revisión.
+  window.reporteSapMes = async function (p) {
+    const del = recibidos.filter(r => r.period === p && r.status === "Aceptado").sort((a, b) => String(a.employee).localeCompare(String(b.employee)));
+    const pend = recibidos.filter(r => r.period === p && r.status !== "Aceptado");
+    if (!del.length) { alert("No hay reportes aceptados de " + etiquetaMes(p) + ". Acepta los reportes primero."); return; }
+    if (pend.length && !confirm("Hay " + pend.length + " reporte(s) de " + etiquetaMes(p) + " que todavía no están aceptados (" + pend.map(r => r.employee).join(", ") + ").\n\nEl layout solo incluirá los " + del.length + " aceptados. ¿Continuar?")) return;
+    const fin = p + "-" + String(ultimoDia(p)).padStart(2, "0");
+    const f = document.createElement("div");
+    f.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:10000;display:flex;align-items:center;justify-content:center;padding:16px";
+    const campo = (id, etq, tipo, val) => `<label style="display:block;margin:8px 0"><b>${etq}</b><br><input id="${id}" type="${tipo}" value="${esc(val)}" style="width:100%;box-sizing:border-box;padding:8px"></label>`;
+    f.innerHTML = `<div style="background:#fff;border-radius:14px;padding:20px;max-width:440px;width:100%;box-shadow:0 10px 30px rgba(0,0,0,.3)">`
+      + `<h3 style="margin:0 0 4px">📤 Layout SAP · ${etiquetaMes(p)}</h3><p style="margin:0 0 6px;color:#5F6E70;font-size:14px">${del.length} reporte(s) aceptado(s). Cada empleado sale en su propia hoja, con su total como Amount y "${esc(textoMes(del[0]))}" como Text.</p>`
+      + campo("sapInv", "Invoice date", "date", fin) + campo("sapPost", "Posting date", "date", fin) + campo("sapRef", "Reference (igual para todos)", "text", "")
+      + `<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button type="button" class="split-btn" id="sapCancel">Cancelar</button><button type="button" class="primary" style="width:auto" id="sapOk">Descargar Excel</button></div></div>`;
+    document.body.appendChild(f);
+    const datos = await new Promise(res => {
+      const v = id => f.querySelector("#" + id).value;
+      f.querySelector("#sapCancel").onclick = () => { f.remove(); res(null); };
+      f.querySelector("#sapOk").onclick = () => {
+        if (!v("sapInv") || !v("sapPost")) { alert("Indica Invoice date y Posting date."); return; }
+        if (!v("sapRef").trim()) { alert("Escribe la Reference."); return; }
+        const fecha = s2 => { const [a, b, c] = s2.split("-").map(Number); return new Date(Date.UTC(a, b - 1, c)); };
+        const d = { inv: fecha(v("sapInv")), post: fecha(v("sapPost")), ref: v("sapRef").trim() };
+        f.remove(); res(d);
+      };
+    });
+    if (!datos) return;
+    const aviso = t2 => { const el = document.getElementById("reporteAdminAviso"); if (el) el.textContent = t2; };
+    try {
+      aviso("Preparando layout SAP del mes...");
+      await cargarScript(LIBS.exceljs);
+      const wb = new ExcelJS.Workbook();
+      const usados = new Set(), resumen = [], todosAvisos = [];
+      del.forEach(r => {
+        let base = String(r.employee || "Empleado").replace(/[\\\/\?\*\[\]:]/g, "").slice(0, 28) || "Empleado", nombre = base, n = 2;
+        while (usados.has(nombre.toLowerCase())) nombre = base.slice(0, 26) + " " + n++;
+        usados.add(nombre.toLowerCase());
+        const enc = { ...datos, amt: Math.round(Number(r.total || 0) * 100) / 100, txt: textoMes(r) };
+        const { suma, avisos } = hojaSap(wb, nombre, r, enc);
+        resumen.push([r.employee, enc.amt, suma, Math.round((enc.amt - suma) * 100) / 100]);
+        avisos.forEach(a => todosAvisos.push(r.employee + " · " + a));
+      });
+      const rv = wb.addWorksheet("Revisión");
+      rv.columns = [{ width: 30 }, { width: 16 }, { width: 18 }, { width: 14 }, { width: 22 }];
+      const b = { name: "Calibri", size: 11, bold: true };
+      rv.getRow(1).values = ["Empleado", "Amount", "Suma de renglones", "Diferencia", "Resultado"];
+      rv.getRow(1).font = b;
+      resumen.forEach((e, k) => {
+        const row = rv.getRow(k + 2); row.values = [...e, Math.abs(e[3]) < 0.005 ? "✓ Cuadra" : "✗ NO cuadra"];
+        [2, 3, 4].forEach(c => row.getCell(c).numFmt = "#,##0.00");
+      });
+      const tr = rv.getRow(resumen.length + 2);
+      tr.values = ["Total", resumen.reduce((a, e) => a + e[1], 0), resumen.reduce((a, e) => a + e[2], 0)]; tr.font = b;
+      [2, 3].forEach(c => tr.getCell(c).numFmt = "#,##0.00");
+      if (todosAvisos.length) { const r0 = resumen.length + 4; rv.getRow(r0).getCell(1).value = "Avisos"; rv.getRow(r0).getCell(1).font = b; todosAvisos.forEach((a, k) => { rv.getRow(r0 + 1 + k).getCell(1).value = a; }); }
+      const buf = await wb.xlsx.writeBuffer();
+      descargar(buf, ("SAP " + etiquetaMes(p)).replace(/[^a-zA-Z0-9 _-]/g, "").replace(/\s+/g, "_") + ".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+      aviso("");
+      const malos = resumen.filter(e => Math.abs(e[3]) >= 0.005);
+      if (malos.length || todosAvisos.length) alert("Se descargó el layout, pero revisa la hoja \"Revisión\":\n\n" + malos.map(e => "• " + e[0] + ": no cuadra por " + dinero(e[3])).join("\n") + (malos.length ? "\n" : "") + todosAvisos.map(a => "• " + a).join("\n"));
+    } catch (e) { console.error(e); aviso(""); alert("No se pudo generar el layout. " + (e.message || "")); }
+  };
+
   window.reporteSap = async function (id) {
     const r = recibidos.find(x => x.id === id); if (!r) return;
     const enc = await pedirEncabezadoSap(r); if (!enc) return;
@@ -649,36 +751,18 @@
     try {
       aviso("Preparando layout SAP...");
       await cargarScript(LIBS.exceljs);
-      const { filas, avisos } = renglonesSap(r);
       const wb = new ExcelJS.Workbook();
-      const ws = wb.addWorksheet("SAP");
-      ws.columns = [{ width: 16 }, { width: 22 }, { width: 10 }, { width: 60 }, { width: 14 }];
-      const f = { name: "Calibri", size: 11 }, b = { ...f, bold: true };
-      const enca = [["Invoice date", enc.inv, "mm/dd/yyyy"], ["Posting date", enc.post, "mm/dd/yyyy"], ["Reference", enc.ref], ["Amount", enc.amt, "#,##0.00"], ["Text", enc.txt]];
-      enca.forEach((e, k) => {
-        const row = ws.getRow(k + 1);
-        row.getCell(1).value = e[0]; row.getCell(1).font = b;
-        row.getCell(2).value = e[1]; row.getCell(2).font = f; if (e[2]) row.getCell(2).numFmt = e[2];
-      });
-      const H = 7;
-      ["G/L acct", "Amount in doc. curr.", "Tax", "Text", "Cost center"].forEach((t2, k) => { const c = ws.getRow(H).getCell(k + 1); c.value = t2; c.font = b; });
-      filas.forEach((x, k) => {
-        const row = ws.getRow(H + 1 + k);
-        row.getCell(1).value = x.cuenta; row.getCell(2).value = x.importe; row.getCell(2).numFmt = "0.00";
-        row.getCell(3).value = "I0"; row.getCell(4).value = x.texto; row.getCell(5).value = x.centro;
-        for (let c = 1; c <= 5; c++) row.getCell(c).font = f;
-      });
-      // Hoja de revisión (no se sube a SAP)
+      const { suma, avisos } = hojaSap(wb, "SAP", r, enc);
+      const dif = Math.round((enc.amt - suma) * 100) / 100;
       const rv = wb.addWorksheet("Revisión");
       rv.columns = [{ width: 34 }, { width: 16 }];
-      const suma = Math.round(filas.reduce((a, x) => a + x.importe, 0) * 100) / 100;
-      const dif = Math.round((enc.amt - suma) * 100) / 100;
+      const b = { name: "Calibri", size: 11, bold: true };
       [["Empleado", r.employee], ["Mes", etiquetaMes(r.period)], ["Amount (encabezado)", enc.amt], ["Suma de renglones", suma], ["Diferencia", dif],
-       ["Resultado", Math.abs(dif) < 0.005 ? "✓ Cuadra" : "✗ NO cuadra, revisa antes de subir"], ["Renglones", filas.length]].forEach((e, k) => {
+       ["Resultado", Math.abs(dif) < 0.005 ? "✓ Cuadra" : "✗ NO cuadra, revisa antes de subir"]].forEach((e, k) => {
         const row = rv.getRow(k + 1); row.getCell(1).value = e[0]; row.getCell(1).font = b; row.getCell(2).value = e[1];
-        if (typeof e[1] === "number" && k >= 2 && k <= 4) row.getCell(2).numFmt = "#,##0.00";
+        if (typeof e[1] === "number" && k >= 2) row.getCell(2).numFmt = "#,##0.00";
       });
-      if (avisos.length) { rv.getRow(9).getCell(1).value = "Avisos"; rv.getRow(9).getCell(1).font = b; avisos.forEach((a, k) => { rv.getRow(10 + k).getCell(1).value = a; }); }
+      if (avisos.length) { rv.getRow(8).getCell(1).value = "Avisos"; rv.getRow(8).getCell(1).font = b; avisos.forEach((a, k) => { rv.getRow(9 + k).getCell(1).value = a; }); }
       const buf = await wb.xlsx.writeBuffer();
       descargar(buf, ("SAP " + r.employee + " " + r.period).replace(/[^a-zA-Z0-9 _-]/g, "").replace(/\s+/g, "_") + ".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
       aviso("");

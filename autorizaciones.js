@@ -224,6 +224,47 @@
     const e = (s.employees || []).find(e => e.name === empleado); if (!e) return;
     e.dept = dept; save(); render();
   };
+  // ---------- División automática por empleado ----------
+  window.configurarDivision = function (empleado) {
+    const e = (s.employees || []).find(e => e.name === empleado); if (!e) return;
+    let filas = (Array.isArray(e.autoSplit) && e.autoSplit.length ? e.autoSplit : [{ center: "", pct: 50 }, { center: "", pct: 50 }]).map(p => ({ ...p }));
+    const fondo = document.createElement("div");
+    fondo.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:10000;display:flex;align-items:center;justify-content:center;padding:16px";
+    document.body.appendChild(fondo);
+    const opciones = sel => '<option value="">Seleccionar centro...</option>' + (s.centers || []).map(c => `<option value="${esc(c.name)}" ${c.name === sel ? "selected" : ""}>${esc(c.code)} - ${esc(c.name)}</option>`).join("");
+    const pintar = () => {
+      const suma = Math.round(filas.reduce((t, p) => t + Number(p.pct || 0), 0) * 100) / 100;
+      fondo.innerHTML = `<div style="background:#fff;border-radius:14px;padding:20px;max-width:520px;width:100%;box-shadow:0 10px 30px rgba(0,0,0,.3)">`
+        + `<h3 style="margin:0 0 4px">✂️ División automática</h3><p style="margin:0 0 12px;color:#5F6E70;font-size:14px"><b>${esc(e.name)}</b>: los gastos nuevos y los que todavía no tienen centro de costos se dividirán solos con estos porcentajes. El empleado puede cambiarla en cada gasto.</p>`
+        + filas.map((p, k) => `<div style="display:flex;gap:6px;margin-bottom:8px;align-items:center"><select class="expense-select" style="flex:1;min-width:0" data-k="${k}" data-c="center">${opciones(p.center)}</select>`
+          + `<input type="number" step="0.01" min="0" max="100" value="${esc(p.pct)}" data-k="${k}" data-c="pct" style="width:80px;text-align:right"> %`
+          + `<button type="button" class="split-btn" data-quitar="${k}">✕</button></div>`).join("")
+        + `<button type="button" class="split-btn" id="divAgregar">+ Otro centro</button>`
+        + `<div style="margin-top:8px;font-size:13px;color:${Math.abs(suma - 100) < 0.01 ? "#2F7A68" : "#A13A3A"}"><b>Total:</b> ${suma}% ${Math.abs(suma - 100) < 0.01 ? "✓" : "(debe sumar 100%)"}</div>`
+        + `<div style="display:flex;gap:8px;justify-content:space-between;margin-top:14px;flex-wrap:wrap"><button type="button" class="split-btn" id="divQuitar">Sin división automática</button>`
+        + `<span style="display:flex;gap:8px"><button type="button" class="split-btn" id="divCancelar">Cancelar</button><button type="button" class="primary" style="width:auto" id="divGuardar">Guardar</button></span></div></div>`;
+      fondo.querySelectorAll("[data-c]").forEach(el => el.onchange = () => {
+        const k = Number(el.dataset.k); filas[k][el.dataset.c] = el.dataset.c === "pct" ? Number(el.value || 0) : el.value;
+        pintar();
+      });
+      fondo.querySelectorAll("[data-quitar]").forEach(el => el.onclick = () => { filas.splice(Number(el.dataset.quitar), 1); pintar(); });
+      fondo.querySelector("#divAgregar").onclick = () => { filas.push({ center: "", pct: 0 }); pintar(); };
+      fondo.querySelector("#divCancelar").onclick = () => fondo.remove();
+      fondo.querySelector("#divQuitar").onclick = () => { delete e.autoSplit; fondo.remove(); save(); render(); };
+      fondo.querySelector("#divGuardar").onclick = () => {
+        const validas = filas.filter(p => p.center || Number(p.pct));
+        if (validas.length < 2) { alert("Agrega al menos dos centros de costos."); return; }
+        if (validas.some(p => !p.center)) { alert("Elige el centro de costos en cada renglón."); return; }
+        if (validas.some(p => !(Number(p.pct) > 0))) { alert("Cada centro necesita un porcentaje mayor a 0."); return; }
+        if (new Set(validas.map(p => p.center)).size !== validas.length) { alert("No repitas el mismo centro de costos."); return; }
+        const suma = Math.round(validas.reduce((t, p) => t + Number(p.pct), 0) * 100) / 100;
+        if (Math.abs(suma - 100) >= 0.01) { alert("Los porcentajes deben sumar 100%. Ahora suman " + suma + "%."); return; }
+        e.autoSplit = validas.map(p => ({ center: p.center, pct: Math.round(Number(p.pct) * 100) / 100 }));
+        fondo.remove(); save(); render();
+      };
+    };
+    pintar();
+  };
   window.asignarJefe = function (empleado, jefe) {
     const e = (s.employees || []).find(e => e.name === empleado); if (!e) return;
     e.boss = jefe; save(); render();
@@ -256,7 +297,7 @@
       + `</tbody></table>`
       + `<h4 style="margin-top:20px">Departamento y jefe inmediato de cada empleado</h4>`
       + `<p style="margin-top:0">El empleado solo verá los centros de costos de su departamento. Si no tiene departamento, verá todos.</p>`
-      + `<table><thead><tr><th>Empleado</th><th>Departamento</th><th>Jefe inmediato</th></tr></thead><tbody>`
+      + `<table><thead><tr><th>Empleado</th><th>Departamento</th><th>Jefe inmediato</th><th>División automática</th></tr></thead><tbody>`
       + ((s.employees || []).map(e => {
         const actual = e.boss || "";
         const extra = actual && !nombres.some(n => norm(n) === norm(actual)) ? `<option value="${esc(actual)}" selected>${esc(actual)} (sin acceso)</option>` : "";
@@ -265,8 +306,9 @@
         const selDept = `<select class="expense-select" onchange="asignarDepartamento('${esc(q(e.name))}',this.value)"><option value="">Sin departamento</option>${dExtra}`
           + deptos.map(x => `<option value="${esc(x)}" ${sinAcentos(x) === sinAcentos(d) ? "selected" : ""}>${esc(x)}</option>`).join("") + `</select>`;
         return `<tr><td>${esc(e.name)}</td><td>${selDept}</td><td><select class="expense-select" onchange="asignarJefe('${esc(q(e.name))}',this.value)"><option value="">Sin jefe asignado</option>${extra}`
-          + nombres.map(n => `<option value="${esc(n)}" ${norm(n) === norm(actual) ? "selected" : ""}>${esc(n)}</option>`).join("") + `</select></td></tr>`;
-      }).join("") || '<tr><td colspan="3">Primero agrega empleados.</td></tr>')
+          + nombres.map(n => `<option value="${esc(n)}" ${norm(n) === norm(actual) ? "selected" : ""}>${esc(n)}</option>`).join("") + `</select></td>`
+          + `<td>${Array.isArray(e.autoSplit) && e.autoSplit.length ? `<small>${e.autoSplit.map(p => esc(p.center) + " " + p.pct + "%").join("<br>")}</small><br>` : ""}<button class="split-btn" onclick="configurarDivision('${esc(q(e.name))}')">✂️ ${Array.isArray(e.autoSplit) && e.autoSplit.length ? "Cambiar" : "Configurar"}</button></td></tr>`;
+      }).join("") || '<tr><td colspan="4">Primero agrega empleados.</td></tr>')
       + `</tbody></table>`;
   }
 

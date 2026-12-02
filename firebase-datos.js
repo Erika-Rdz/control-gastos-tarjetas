@@ -95,7 +95,7 @@ function accesosDeseados() {
     const jefe = jefeDeEmpleado(e.name);
     const jefeEmail = jefe.email && jefe.email !== email ? jefe.email : "";
     m.set(email, { email, employee: e.name, dept: e.dept || "", role: "Empleado", isBoss: false, bossName: "", enabled: true,
-      jefeEmail, jefeNombre: jefeEmail ? jefe.name : "" });
+      jefeEmail, jefeNombre: jefeEmail ? jefe.name : "", autoSplit: divisionDe(e) });
   });
   (s.bosses || []).forEach(b => {
     const email = norm(b.email);
@@ -123,11 +123,38 @@ function nombreOficial(nombre) {
 }
 
 // Asegura que el gasto tenga id, orden y correo del empleado; devuelve la versión a guardar.
+// División automática configurada para el empleado: [{ center, pct }] que suma 100.
+function divisionDe(e) {
+  const d = (e && Array.isArray(e.autoSplit)) ? e.autoSplit.filter(p => p && p.center && Number(p.pct) > 0) : [];
+  const suma = Math.round(d.reduce((t, p) => t + Number(p.pct), 0) * 100) / 100;
+  return d.length >= 2 && Math.abs(suma - 100) < 0.01 ? d.map(p => ({ center: p.center, pct: Number(p.pct) })) : [];
+}
+// Reparte un importe según los porcentajes; los centavos que sobren van al primer centro.
+function repartir(importe, division) {
+  const total = Math.round(Number(importe || 0) * 100);
+  const partes = division.map(p => Math.round(total * p.pct / 100));
+  partes[0] += total - partes.reduce((a, b) => a + b, 0);
+  return division.map((p, k) => ({ center: p.center, amount: partes[k] / 100 }));
+}
+window.repartirDivision = repartir;
+let divisionesAplicadas = 0;
+// Aplica la división automática a un gasto que todavía no tiene centro ni división (una sola vez).
+function aplicarDivisionAuto(x) {
+  if (x.autoSplitApplied || x.center || (Array.isArray(x.centerSplits) && x.centerSplits.length)) return;
+  const emp = (s.employees || []).find(e => claveNombre(e.name) === claveNombre(x.employee));
+  const div = divisionDe(emp);
+  if (!div.length) return;
+  x.centerSplits = repartir(x.amount, div);
+  x.autoSplitApplied = true;
+  divisionesAplicadas++;
+}
+
 function prepararGasto(x) {
   if (!x.id) x.id = x.importId || nuevoId();
   x.id = String(x.id).replace(/\//g, "_");
   if (typeof x.orden !== "number") x.orden = siguienteOrden();
   x.employee = nombreOficial(x.employee);
+  aplicarDivisionAuto(x);
   x.employeeEmail = correoDeEmpleado(x.employee);
   const jefe = jefeDeEmpleado(x.employee);
   x.bossEmail = jefe.email;
@@ -326,6 +353,7 @@ async function guardarTodo() {
   sincronizados.forEach((v, id) => { if (!guardados.has(id)) { borrados.push(id); ops.push(lote => lote.delete(doc(db, "gastos", id))); } });
 
   await ejecutarEnLotes(ops);
+  if (divisionesAplicadas) { divisionesAplicadas = 0; renderSeguro(); }
   guardados.forEach((d, id) => sincronizados.set(id, d));
   borrados.forEach(id => sincronizados.delete(id));
   accesosSincronizados = deseados;
@@ -448,6 +476,7 @@ window.cargarSesionEmpleado = async function (email) {
     dept: info.dept || "",
     jefeEmail: info.jefeEmail || "",
     jefeNombre: info.jefeNombre || "",
+    autoSplit: Array.isArray(info.autoSplit) ? info.autoSplit : [],
     canReimburse: !!info.canReimburse
   };
 };
