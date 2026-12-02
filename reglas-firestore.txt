@@ -70,7 +70,7 @@ service cloud.firestore {
       allow update: if isAdmin()
         // Empleado: solo sus campos, y solo puede dejar la autorización vacía o "Solicitada"
         || (ownsExpense(resource.data)
-            && changed().hasOnly(['concept','account','center','centerSplits','status','receipt','receiptPath','receiptName',
+            && changed().hasOnly(['concept','account','center','centerSplits','status','receipt','receiptPath','receiptName','receiptNA','receiptNAReason','receiptNAAt',
                                   'alcohol','authStatus','authRequestedAt','authRequestedBy'])
             && (!changed().hasAny(['authStatus'])
                 || request.resource.data.get('authStatus', '') in ['', 'Solicitada']))

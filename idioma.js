@@ -169,6 +169,12 @@
       "The employee will only see their department's cost centers. If they have no department, they'll see all of them.",
     "Jefes inmediatos": "Direct managers", "Activar": "Enable", "Desactivar": "Disable",
     "Código cuenta / Cuenta de gastos": "Account code / Expense account",
+    "No aplica": "Not applicable", "Comprobante no aplica": "Receipt not applicable", "Subir ticket": "Upload receipt",
+    "Indica por qué este gasto no tiene comprobante. El motivo aparecerá en el reporte firmado.": "Tell us why this expense has no receipt. The reason will appear on the signed report.",
+    "Se perdió el comprobante": "The receipt was lost", "Cargo cancelado o reembolsado por el comercio": "Charge cancelled or refunded by the merchant", "Otro": "Other",
+    "Explica el motivo (obligatorio si elegiste Otro)": "Explain the reason (required if you chose Other)",
+    "Sin comprobante (perdido, cancelado...)": "No receipt (lost, cancelled...)",
+    "¿Quitar \"No aplica\" de este gasto?": "Remove \"Not applicable\" from this expense?",
   };
 
   // ---------- Frases con datos variables ----------
@@ -228,6 +234,8 @@
     ["Todavía no tienes reembolsos. Pulsa", "You don't have reimbursements yet. Tap"], ["para capturar tus gastos.", "to enter your expenses."],
     ["Todavía no has enviado ningún reporte. Cuando termines de clasificar un mes, fírmalo y envíalo desde", "You haven't sent any reports yet. When you finish classifying a month, sign and send it from"],
     ["Fecha de solicitud:", "Request date:"], ["gasto(s)", "expense(s)"],
+    ["No aplica: ", "Not applicable: "], ["comprobante (súbelo o marca \"No aplica\")", "receipt (upload it or mark \"Not applicable\")"],
+    ["Se perdió el comprobante", "The receipt was lost"], ["Cargo cancelado o reembolsado por el comercio", "Charge cancelled or refunded by the merchant"],
   ].sort((a, b) => b[0].length - a[0].length);
 
   function traducirFrases(t) {

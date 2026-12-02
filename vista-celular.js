@@ -130,6 +130,7 @@
       const nueva = function (x, i) {
         return String(celda(x, i))
           .split('accept="application/pdf,.pdf"').join('accept="application/pdf,.pdf,image/*"')
+          .split('accept="application/pdf,.pdf"').join('accept="application/pdf,.pdf,image/*"')
           .split("📎 Subir PDF").join("📷 Foto / PDF");
       };
       nueva._conFotos = true;
@@ -149,9 +150,13 @@
         + `<button type="button" class="vc-btn" onclick="viewReceipt(${i})">👁️ Ver</button>`
         + (dis ? "" : subir("🔄 Cambiar", "image/*,application/pdf,.pdf", false, "vc-btn")) + `</span></div>`;
     }
+    if (x.receiptNA && x.receiptNAReason) {
+      return `<div class="vc-recibo" style="background:#FFF4E5;color:#A9741F"><span>🚫 No aplica: ${esc(x.receiptNAReason)}</span>`
+        + (dis ? "" : `<span class="vc-botones" style="margin:0"><button type="button" class="vc-btn" onclick="receiptQuitarNA(${i})">↩️ Quitar</button>${subir("📷 Subir ticket", "image/*,application/pdf,.pdf", false, "vc-btn")}</span>`) + `</div>`;
+    }
     if (dis) return `<div class="vc-nota">Sin comprobante.</div>`;
     return subir("📷 Tomar foto del ticket", "image/*", true, "vc-foto")
-      + `<div class="vc-botones">${subir("🖼️ Elegir foto o PDF", "image/*,application/pdf,.pdf", false, "vc-btn vc-ancho")}</div>`;
+      + `<div class="vc-botones">${subir("🖼️ Elegir foto o PDF", "image/*,application/pdf,.pdf", false, "vc-btn vc-ancho")}<button type="button" class="vc-btn" onclick="receiptNoAplica(${i})">🚫 No aplica</button></div>`;
   }
 
   function seccionBebidas(x, dis) {

@@ -49,7 +49,7 @@
       bossApprovedName: r.bossApprovedName || "", bossApprovedBy: r.bossApprovedBy || "", bossApprovedAt: r.bossApprovedAt || "",
       location: fl > tx ? "Florida" : tx > fl ? "Texas" : (fl ? "Florida / Texas" : ""), purpose: (r.name || "Reimbursement") + (r.requestDate ? " (requested " + r.requestDate + ")" : ""),
       period: "", from: fechas[0] || "", to: fechas[fechas.length - 1] || "",
-      lines: items.map(i => ({ date: i.date, amount: Number(i.amount || 0), place: i.place || "", description: i.concept || "", accountCode: i.accountCode || codigoCuenta(i.account), centers: centrosDe(i), receiptPath: i.receiptPath || "" })),
+      lines: items.map(i => ({ date: i.date, amount: Number(i.amount || 0), place: i.place || "", description: i.concept || "", accountCode: i.accountCode || codigoCuenta(i.account), centers: centrosDe(i), receiptPath: i.receiptPath || "", receiptNA: !i.receiptPath && i.receiptNA ? (i.receiptNAReason || "") : "" })),
       count: items.length, total: total(r), signedName: r.signedName || "", signedAt: r.signedAt || ""
     };
   }
@@ -83,10 +83,24 @@
       const path = u.uid + "/reembolsos/" + actual.id + "/" + it.id + "/" + Date.now() + "-" + file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
       const r = await fetch(cfg.url + "/storage/v1/object/comprobantes/" + path, { method: "POST", headers: await encabezados("application/pdf"), body: file });
       if (!r.ok) throw new Error(await r.text());
-      it.receiptPath = path; it.receiptName = file.name;
+      it.receiptPath = path; it.receiptName = file.name; it.receiptNA = false; it.receiptNAReason = "";
       await guardarAhora();
       pintarUsuario();
     } catch (e) { console.error(e); alert("No se pudo subir el comprobante. " + (e.message || "")); input.disabled = false; }
+  };
+  window.reembolsoNA = async function (lineaId, poner) {
+    const it = actual && (actual.items || []).find(i => i.id === lineaId);
+    if (!it) return;
+    if (poner) {
+      const motivo = window.pedirMotivoSinComprobante ? await window.pedirMotivoSinComprobante() : prompt("¿Por qué no hay comprobante?");
+      if (!motivo) return;
+      it.receiptNA = true; it.receiptNAReason = motivo;
+    } else {
+      if (!confirm("¿Quitar \"No aplica\" de este gasto?")) return;
+      it.receiptNA = false; it.receiptNAReason = "";
+    }
+    try { await guardarAhora(); } catch (e) { console.error(e); }
+    pintarUsuario();
   };
   window.reembolsoVerPdf = async function (path) {
     try {
@@ -224,6 +238,7 @@
         if (i.centerSplits.some(c => !(Number(c.amount) > 0))) falta.push("importe en la división");
         if (Math.abs(sumaDivision(i) - Number(i.amount || 0)) > 0.005) falta.push("que la división sume exactamente " + dinero(i.amount));
       } else if (!i.center) falta.push("centro de costos");
+      if (!i.receiptPath && !(i.receiptNA && i.receiptNAReason)) falta.push("comprobante (súbelo o marca \"No aplica\")");
       if (falta.length) f.push("Gasto " + (k + 1) + ": falta " + falta.join(", ") + ".");
     });
     return f;
@@ -320,7 +335,9 @@
         + `<td>${celdaCentro(i, ed, dis, centros, opc)}</td>`
         + `<td><input type="number" step="0.01" min="0" ${dis} value="${i.amount || ""}" onchange="reembolsoCampo('${q(i.id)}','amount',this.value)" style="width:110px;text-align:right${dividido(i) && !(Number(i.amount) > 0) ? ";border:2px solid #A13A3A" : ""}" placeholder="${dividido(i) ? "Importe total" : ""}"></td>`
         + `<td style="white-space:nowrap">${i.receiptPath ? `<button class="split-btn" onclick="reembolsoVerPdf('${q(i.receiptPath)}')">👁️ Ver PDF</button> ` : ""}`
-        + (ed ? `<label class="split-btn" style="display:inline-block">${i.receiptPath ? "🔄 Reemplazar" : "📷 Foto / PDF"}<input type="file" accept="application/pdf,.pdf,image/*" style="display:none" onchange="reembolsoSubir('${q(i.id)}',this)"></label>` : "") + `</td>`
+        + (!i.receiptPath && i.receiptNA ? `<div style="white-space:normal;max-width:220px;color:#A9741F;font-size:13px"><b>🚫 No aplica:</b> ${esc(i.receiptNAReason || "")}</div>` : "")
+        + (ed ? `<label class="split-btn" style="display:inline-block">${i.receiptPath ? "🔄 Reemplazar" : "📷 Foto / PDF"}<input type="file" accept="application/pdf,.pdf,image/*" style="display:none" onchange="reembolsoSubir('${q(i.id)}',this)"></label>` : "")
+        + (ed && !i.receiptPath ? (i.receiptNA ? ` <button class="split-btn" onclick="reembolsoNA('${q(i.id)}',false)">↩️ Quitar</button>` : ` <button class="split-btn" title="Sin comprobante (perdido, cancelado...)" onclick="reembolsoNA('${q(i.id)}',true)">🚫 No aplica</button>`) : "") + `</td>`
         + `<td>${ed ? `<button class="split-btn" title="Quitar" onclick="reembolsoQuitarLinea('${q(i.id)}')">🗑️</button>` : ""}</td></tr>`).join("")
       + `<tr style="background:#eef2f7"><td colspan="5"><b>Total</b></td><td style="text-align:right"><b id="reembolsoTotal">${dinero(total(actual))}</b></td><td colspan="2"></td></tr></tbody></table></div>`
       + `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">`

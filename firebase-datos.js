@@ -24,7 +24,7 @@ const db = getFirestore(app);
 auth.languageCode = "es"; // correos de Firebase en español
 
 // Campos que un empleado puede modificar en sus gastos (debe coincidir con las reglas de Firestore).
-const CAMPOS_EMPLEADO = ["concept", "account", "center", "centerSplits", "status", "receipt", "receiptPath", "receiptName",
+const CAMPOS_EMPLEADO = ["concept", "account", "center", "centerSplits", "status", "receipt", "receiptPath", "receiptName", "receiptNA", "receiptNAReason", "receiptNAAt",
   "alcohol", "authStatus", "authRequestedAt", "authRequestedBy"];
 // Campos que el jefe inmediato puede modificar al autorizar o rechazar.
 const CAMPOS_JEFE = ["authStatus", "authBy", "authByName", "authAt", "authComment"];

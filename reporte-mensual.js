@@ -76,6 +76,7 @@
       accountName: x.account || "",
       centers: (x.centerSplits && x.centerSplits.length) ? x.centerSplits.map(c => c.center).join(" + ") : (x.center || ""),
       receiptPath: x.receiptPath || "",
+      receiptNA: !x.receiptPath && x.receiptNA ? (x.receiptNAReason || "") : "",
       status: expenseStatus(x)
     }));
     return {
@@ -97,7 +98,7 @@
   function revisar(rep) {
     const sinClasificar = rep.lines.filter(l => l.status === "Pendiente de clasificar").length;
     const autorizacion = rep.lines.filter(l => /autorizaci|Rechazado/i.test(l.status)).length;
-    const sinPdf = rep.lines.filter(l => !l.receiptPath && l.amount > 0).length;
+    const sinPdf = rep.lines.filter(l => !l.receiptPath && !l.receiptNA && l.amount > 0).length;
     return { sinClasificar, autorizacion, sinPdf, bloquea: sinClasificar > 0 || autorizacion > 0 };
   }
 
@@ -163,7 +164,7 @@
       r.getCell(1).value = aFecha(l.date); r.getCell(1).numFmt = "mm/dd/yyyy";
       r.getCell(2).value = l.amount; r.getCell(2).numFmt = "#,##0.00;[Red]-#,##0.00";
       r.getCell(3).value = l.place; r.getCell(3).alignment = { indent: 1 };
-      r.getCell(4).value = l.description;
+      r.getCell(4).value = l.receiptNA ? (l.description ? l.description + " — " : "") + "No receipt: " + l.receiptNA : l.description;
       r.getCell(5).value = l.accountCode && /^\d+$/.test(l.accountCode) ? Number(l.accountCode) : l.accountCode;
       for (let c = 1; c <= 5; c++) { r.getCell(c).font = fuente; r.getCell(c).border = { bottom: borde }; if (i % 2) r.getCell(c).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF7FAF9" } }; }
     });
@@ -280,7 +281,7 @@
     rep.lines.forEach((l, i) => {
       if (y < 70) nuevaPagina(false);
       if (i % 2) pag.drawRectangle({ x: M, y: y - 4, width: W - 2 * M, height: 15, color: rgb(.97, .98, .98) });
-      const vals = [l.date, dinero(l.amount), l.place, l.description, l.accountCode];
+      const vals = [l.date, dinero(l.amount), l.place, (l.receiptNA ? "(No receipt) " : "") + l.description, l.accountCode];
       cols.forEach((c, k) => {
         const t = corto(vals[k], reg, 8.5, c.w - 8);
         const ancho = reg.widthOfTextAtSize(t, 8.5);
@@ -317,6 +318,55 @@
     y -= 42; firmas(y, "Finance", "");
     y -= 42; firmas(y, "Director of Administration", "");
     pie(pag);
+
+    // Gastos sin comprobante, con su motivo (queda cubierto por la firma)
+    const sinRecibo = rep.lines.filter(l => !l.receiptPath && l.receiptNA);
+    if (sinRecibo.length) {
+      pag = docu.addPage([W, H]); y = H - M;
+      pag.drawText("Missing Receipt Statement", { x: M, y: y - 16, size: 16, font: neg, color: piz });
+      pag.drawText(corto(limpio(rep.employee) + (rep.period ? " - " + etiquetaMes(rep.period) : ""), reg, 10, W - 2 * M), { x: M, y: y - 32, size: 10, font: reg, color: gris });
+      y -= 50;
+      pag.drawText("The following expenses have no receipt. The reason given by the employee is shown for each one.", { x: M, y, size: 9, font: reg, color: gris });
+      y -= 20;
+      const cs = [{ t: "Date", x: M, w: 62 }, { t: "Amount", x: M + 62, w: 66, der: true }, { t: "Place", x: M + 140, w: 130 }, { t: "Reason", x: M + 274, w: W - M - (M + 274) }];
+      const encab = () => {
+        pag.drawRectangle({ x: M, y: y - 4, width: W - 2 * M, height: 18, color: piz });
+        cs.forEach(c => { const an = neg.widthOfTextAtSize(c.t, 9); pag.drawText(c.t, { x: c.der ? c.x + c.w - an - 4 : c.x + 4, y: y + 1, size: 9, font: neg, color: rgb(1, 1, 1) }); });
+        y -= 20;
+      };
+      encab();
+      let suma = 0;
+      sinRecibo.forEach((l, i) => {
+        // el motivo puede ocupar varias líneas
+        const palabras = limpio(l.receiptNA).split(/\s+/), lineas = []; let act = "";
+        palabras.forEach(p => { const prueba = act ? act + " " + p : p; if (reg.widthOfTextAtSize(prueba, 8.5) > cs[3].w - 8 && act) { lineas.push(act); act = p; } else act = prueba; });
+        if (act) lineas.push(act);
+        const alto = 15 * Math.max(1, lineas.length);
+        if (y - alto < 90) { pie(pag); pag = docu.addPage([W, H]); y = H - M - 20; encab(); }
+        if (i % 2) pag.drawRectangle({ x: M, y: y - alto + 11, width: W - 2 * M, height: alto, color: rgb(.97, .98, .98) });
+        [l.date, dinero(l.amount), l.place].forEach((v, k) => { const c = cs[k], tx = corto(v, reg, 8.5, c.w - 8), an = reg.widthOfTextAtSize(tx, 8.5); pag.drawText(tx, { x: c.der ? c.x + c.w - an - 4 : c.x + 4, y, size: 8.5, font: reg }); });
+        lineas.forEach((ln, k) => pag.drawText(ln, { x: cs[3].x + 4, y: y - 15 * k, size: 8.5, font: reg }));
+        suma += Number(l.amount || 0);
+        y -= alto;
+      });
+      pag.drawLine({ start: { x: M, y: y + 8 }, end: { x: W - M, y: y + 8 }, thickness: 1, color: piz });
+      pag.drawText("Total without receipt", { x: M + 4, y: y - 6, size: 10, font: neg, color: piz });
+      const st = dinero(suma);
+      pag.drawText(st, { x: cs[2].x + cs[2].w - neg.widthOfTextAtSize(st, 10) - 4, y: y - 6, size: 10, font: neg, color: piz });
+      y -= 36;
+      pag.drawText("I certify that these expenses were incurred for business purposes and that the receipts are not available for the reasons stated.", { x: M, y, size: 8.5, font: neg, maxWidth: W - 2 * M, lineHeight: 11 });
+      y -= 30;
+      if (rep.signedName) {
+        pag.drawText(corto("Signed electronically by " + rep.signedName, neg, 9, 280), { x: M, y, size: 9, font: neg, color: verde });
+        pag.drawText(limpio(fechaHora(rep.signedAt)), { x: M + 330, y, size: 9, font: reg, color: verde });
+      }
+      if (rep.bossApprovedName) {
+        y -= 16;
+        pag.drawText(corto("Approved electronically by " + rep.bossApprovedName, neg, 9, 280), { x: M, y, size: 9, font: neg, color: verde });
+        pag.drawText(limpio(fechaHora(rep.bossApprovedAt)), { x: M + 330, y, size: 9, font: reg, color: verde });
+      }
+      pie(pag);
+    }
 
     if (conComprobantes) {
       const conPdf = rep.lines.filter(l => l.receiptPath);
