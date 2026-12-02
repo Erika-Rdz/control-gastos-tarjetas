@@ -570,6 +570,7 @@
           + `<td>${esc(r.signedName)}<br><small>${fechaHora(r.signedAt)}</small>${aprobacion(r)}</td><td>${etiqueta(r.status, r)}${r.reviewComment ? "<br><small>" + (r.reviewedByName ? esc(r.reviewedByName) + ": " : "") + esc(r.reviewComment) + "</small>" : ""}</td>`
           + `<td style="white-space:nowrap"><button class="split-btn" onclick="reporteAdmin('${q(r.id)}','pdf')">⬇️ PDF</button> <button class="split-btn" onclick="reporteAdmin('${q(r.id)}','xlsx')">⬇️ Excel</button>`
           + (r.status === "Enviado" ? ` <button class="split-btn" onclick="reporteRevisar('${q(r.id)}','Aceptado')">✅ Aceptar</button> <button class="split-btn" onclick="reporteRevisar('${q(r.id)}','Devuelto')">↩️ Devolver</button>` : "")
+          + ` <button class="split-btn" title="Layout para contabilizar en SAP" onclick="reporteSap('${q(r.id)}')">📤 Layout SAP</button>`
           + ` <button class="split-btn" title="Eliminar" onclick="reporteEliminar('${q(r.id)}')">🗑️</button>`
           + `</td></tr>`).join("") + `</tbody></table></div>`
         : "<p>Todavía no hay reportes enviados.</p>")
@@ -587,6 +588,104 @@
       aviso("");
     } catch (e) { console.error(e); aviso(""); alert("No se pudo generar el archivo. " + (e.message || "")); }
   };
+  // ---------- Layout SAP (solo administradora) ----------
+  const codigoCentro = nombre => { const c = (s.centers || []).find(c => c.name === nombre); return c ? String(c.code || "") : String(nombre || ""); };
+  const numero = v => /^\d+$/.test(String(v || "")) ? Number(v) : (v || "");
+  // Renglones contables: un renglón por gasto, o uno por cada centro si el gasto está dividido.
+  function renglonesSap(r) {
+    const [y, m] = String(r.period || "").split("-");
+    const fechaTexto = m ? m + "." + String(ultimoDia(r.period)).padStart(2, "0") : "";
+    const avisos = [];
+    const filas = [];
+    (r.lines || []).forEach(l => {
+      const texto = ("Credit card " + fechaTexto + " " + (r.employee || "") + " " + (l.description || "")).replace(/\s+/g, " ").trim();
+      const cuenta = numero(l.accountCode);
+      const x = (s.expenses || []).find(e => (e.id || e._firestoreId) === l.id);
+      const splits = x && Array.isArray(x.centerSplits) && x.centerSplits.length ? x.centerSplits : null;
+      if (splits) {
+        splits.forEach(sp => filas.push({ cuenta, importe: Number(sp.amount || 0), texto, centro: numero(codigoCentro(sp.center)) }));
+        const suma = Math.round(splits.reduce((a, sp) => a + Number(sp.amount || 0), 0) * 100) / 100;
+        if (Math.abs(suma - Number(l.amount || 0)) > 0.005) avisos.push(`${l.date} ${l.place}: la división (${dinero(suma)}) no coincide con el importe del reporte (${dinero(l.amount)}).`);
+      } else {
+        const centro = x && x.center ? x.center : String(l.centers || "").split(" + ")[0];
+        if (!x && String(l.centers || "").includes(" + ")) avisos.push(`${l.date} ${l.place}: estaba dividido pero ya no se encontró el gasto en el sistema; se puso completo en el primer centro.`);
+        filas.push({ cuenta, importe: Number(l.amount || 0), texto, centro: numero(codigoCentro(centro)) });
+      }
+      if (!l.accountCode) avisos.push(`${l.date} ${l.place}: no tiene código de cuenta.`);
+    });
+    return { filas, avisos };
+  }
+  function pedirEncabezadoSap(r) {
+    return new Promise(res => {
+      const hoy = new Date(), iso = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+      const fin = r.period ? r.period + "-" + String(ultimoDia(r.period)).padStart(2, "0") : iso(hoy);
+      const [y, m] = String(r.period || "").split("-");
+      const textoSug = ("Credit card " + (m ? m + "." + String(ultimoDia(r.period)).padStart(2, "0") : "") + " " + (r.employee || "")).trim();
+      const f = document.createElement("div");
+      f.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:10000;display:flex;align-items:center;justify-content:center;padding:16px";
+      const campo = (id, etq, tipo, val) => `<label style="display:block;margin:8px 0"><b>${etq}</b><br><input id="${id}" type="${tipo}" value="${esc(val)}" ${tipo === "number" ? 'step="0.01"' : ""} style="width:100%;box-sizing:border-box;padding:8px"></label>`;
+      f.innerHTML = `<div style="background:#fff;border-radius:14px;padding:20px;max-width:440px;width:100%;box-shadow:0 10px 30px rgba(0,0,0,.3)">`
+        + `<h3 style="margin:0 0 4px">📤 Layout SAP</h3><p style="margin:0 0 6px;color:#5F6E70;font-size:14px">${esc(r.employee)} · ${etiquetaMes(r.period)} · USD ${dinero(r.total)}</p>`
+        + campo("sapInv", "Invoice date", "date", fin) + campo("sapPost", "Posting date", "date", fin) + campo("sapRef", "Reference", "text", "")
+        + campo("sapAmt", "Amount", "number", Number(r.total || 0).toFixed(2)) + campo("sapTxt", "Text", "text", textoSug)
+        + `<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button type="button" class="split-btn" id="sapCancel">Cancelar</button><button type="button" class="primary" style="width:auto" id="sapOk">Descargar Excel</button></div></div>`;
+      document.body.appendChild(f);
+      const v = id => f.querySelector("#" + id).value;
+      f.querySelector("#sapCancel").onclick = () => { f.remove(); res(null); };
+      f.querySelector("#sapOk").onclick = () => {
+        if (!v("sapInv") || !v("sapPost")) { alert("Indica Invoice date y Posting date."); return; }
+        if (!v("sapRef").trim()) { alert("Escribe la Reference."); return; }
+        if (v("sapAmt") === "" || isNaN(Number(v("sapAmt")))) { alert("Escribe un Amount válido."); return; }
+        const fecha = s2 => { const [a, b, c] = s2.split("-").map(Number); return new Date(Date.UTC(a, b - 1, c)); };
+        const datos = { inv: fecha(v("sapInv")), post: fecha(v("sapPost")), ref: v("sapRef").trim(), amt: Math.round(Number(v("sapAmt")) * 100) / 100, txt: v("sapTxt").trim() };
+        f.remove(); res(datos);
+      };
+    });
+  }
+  window.reporteSap = async function (id) {
+    const r = recibidos.find(x => x.id === id); if (!r) return;
+    const enc = await pedirEncabezadoSap(r); if (!enc) return;
+    const aviso = t => { const el = document.getElementById("reporteAdminAviso"); if (el) el.textContent = t; };
+    try {
+      aviso("Preparando layout SAP...");
+      await cargarScript(LIBS.exceljs);
+      const { filas, avisos } = renglonesSap(r);
+      const wb = new ExcelJS.Workbook();
+      const ws = wb.addWorksheet("SAP");
+      ws.columns = [{ width: 16 }, { width: 22 }, { width: 10 }, { width: 60 }, { width: 14 }];
+      const f = { name: "Calibri", size: 11 }, b = { ...f, bold: true };
+      const enca = [["Invoice date", enc.inv, "mm/dd/yyyy"], ["Posting date", enc.post, "mm/dd/yyyy"], ["Reference", enc.ref], ["Amount", enc.amt, "#,##0.00"], ["Text", enc.txt]];
+      enca.forEach((e, k) => {
+        const row = ws.getRow(k + 1);
+        row.getCell(1).value = e[0]; row.getCell(1).font = b;
+        row.getCell(2).value = e[1]; row.getCell(2).font = f; if (e[2]) row.getCell(2).numFmt = e[2];
+      });
+      const H = 7;
+      ["G/L acct", "Amount in doc. curr.", "Tax", "Text", "Cost center"].forEach((t2, k) => { const c = ws.getRow(H).getCell(k + 1); c.value = t2; c.font = b; });
+      filas.forEach((x, k) => {
+        const row = ws.getRow(H + 1 + k);
+        row.getCell(1).value = x.cuenta; row.getCell(2).value = x.importe; row.getCell(2).numFmt = "0.00";
+        row.getCell(3).value = "I0"; row.getCell(4).value = x.texto; row.getCell(5).value = x.centro;
+        for (let c = 1; c <= 5; c++) row.getCell(c).font = f;
+      });
+      // Hoja de revisión (no se sube a SAP)
+      const rv = wb.addWorksheet("Revisión");
+      rv.columns = [{ width: 34 }, { width: 16 }];
+      const suma = Math.round(filas.reduce((a, x) => a + x.importe, 0) * 100) / 100;
+      const dif = Math.round((enc.amt - suma) * 100) / 100;
+      [["Empleado", r.employee], ["Mes", etiquetaMes(r.period)], ["Amount (encabezado)", enc.amt], ["Suma de renglones", suma], ["Diferencia", dif],
+       ["Resultado", Math.abs(dif) < 0.005 ? "✓ Cuadra" : "✗ NO cuadra, revisa antes de subir"], ["Renglones", filas.length]].forEach((e, k) => {
+        const row = rv.getRow(k + 1); row.getCell(1).value = e[0]; row.getCell(1).font = b; row.getCell(2).value = e[1];
+        if (typeof e[1] === "number" && k >= 2 && k <= 4) row.getCell(2).numFmt = "#,##0.00";
+      });
+      if (avisos.length) { rv.getRow(9).getCell(1).value = "Avisos"; rv.getRow(9).getCell(1).font = b; avisos.forEach((a, k) => { rv.getRow(10 + k).getCell(1).value = a; }); }
+      const buf = await wb.xlsx.writeBuffer();
+      descargar(buf, ("SAP " + r.employee + " " + r.period).replace(/[^a-zA-Z0-9 _-]/g, "").replace(/\s+/g, "_") + ".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+      aviso("");
+      if (Math.abs(dif) >= 0.005 || avisos.length) alert("Se descargó el layout, pero revisa la hoja \"Revisión\":\n\n" + (Math.abs(dif) >= 0.005 ? "• El Amount (" + dinero(enc.amt) + ") no cuadra con la suma de renglones (" + dinero(suma) + ").\n" : "") + avisos.map(a => "• " + a).join("\n"));
+    } catch (e) { console.error(e); aviso(""); alert("No se pudo generar el layout. " + (e.message || "")); }
+  };
+
   window.reporteEliminar = async function (id) {
     const r = recibidos.find(x => x.id === id); if (!r) return;
     if (!confirm("¿Eliminar el reporte de " + r.employee + " de " + etiquetaMes(r.period) + " por USD " + dinero(r.total) + "?\n\nSe borra para todos y no se puede recuperar. El empleado podrá volver a firmar y enviar ese mes.")) return;
