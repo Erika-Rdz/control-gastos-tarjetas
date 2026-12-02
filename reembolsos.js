@@ -51,6 +51,15 @@
     Aceptado: '<b style="color:#2F7A68">✅ Aceptado</b>', Pagado: '<b style="color:#1D3B45">💵 Pagado</b>', Devuelto: '<b style="color:#A13A3A">↩️ Devuelto</b>'
   })[st] || esc(st || "");
 
+  // Estado del pago en Peninsula (lo ve el empleado y la administradora)
+  const fechaCorta = iso => { const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[2] + "/" + m[3] + "/" + m[1] : ""; };
+  const estadoPago = r => {
+    if (!r || !r.payStatus) return "";
+    if (r.payStatus === "Pagado") return `<br><small style="color:#1D3B45"><b>💵 Pagado${r.paidDate ? " el " + fechaCorta(r.paidDate) : ""}</b></small>`;
+    if (r.payStatus === "Programado") return `<br><small style="color:#2F7A68"><b>📅 Programado para pago: ${fechaCorta(r.payDate) || esc(r.payBatch || "")}</b></small>`;
+    return `<br><small style="color:#5F6E70">📤 Enviado a pagos${r.sentToPayAt ? " · " + fechaHora(r.sentToPayAt) : ""}</small>`;
+  };
+
   // ---------- Formato del reporte (mismo diseño que el reporte mensual) ----------
   function codigoCuenta(nombre) { const a = (s.accounts || []).find(a => a.name === nombre); return a ? String(a.code || "") : ""; }
   function comoReporte(r) {
@@ -323,7 +332,7 @@
       box.innerHTML = `<button class="primary" style="width:auto;display:inline-block" onclick="reembolsoNuevo()">+ Nuevo reembolso</button>`
         + (filas.length ? `<div style="overflow-x:auto"><table style="margin-top:14px"><thead><tr><th>Reembolso</th><th>Fecha de solicitud</th><th style="text-align:right">Gastos</th><th style="text-align:right">Total USD</th><th>Firmado</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>`
           + filas.map(r => `<tr><td><b>${esc(r.name || "Sin nombre")}</b></td><td>${esc(r.requestDate || fechaHora(r.createdAt))}</td><td style="text-align:right">${(r.items || []).length}</td><td style="text-align:right">${dinero(total(r))}</td>`
-            + `<td>${esc(r.signedName || "")}<br><small>${fechaHora(r.signedAt)}</small></td><td>${etiqueta(r.status, r)}${r.status === "Devuelto" && r.reviewComment ? "<br><small>" + esc(r.reviewComment) + "</small>" : ""}</td>`
+            + `<td>${esc(r.signedName || "")}<br><small>${fechaHora(r.signedAt)}</small></td><td>${etiqueta(r.status, r)}${estadoPago(r)}${r.status === "Devuelto" && r.reviewComment ? "<br><small>" + esc(r.reviewComment) + "</small>" : ""}</td>`
             + `<td style="white-space:nowrap">${editable(r) ? `<button class="split-btn" onclick="reembolsoAbrir('${q(r.id)}')">✏️ Abrir</button> ` : `<button class="split-btn" onclick="reembolsoAbrir('${q(r.id)}')">👁️ Ver</button> `}`
             + `<button class="split-btn" onclick="reembolsoDescargar('${q(r.id)}','pdf')">⬇️ PDF</button>`
             + (editable(r) ? ` <button class="primary" style="width:auto;display:inline-block" onclick="reembolsoFirmarDesdeLista('${q(r.id)}')">✍️ Firmar y enviar</button>` : "")
@@ -337,7 +346,7 @@
     const opc = (arr, sel, txt) => `<option value="">Seleccionar...</option>` + arr.map(a => `<option value="${esc(a.name)}" ${a.name === sel ? "selected" : ""}>${esc(txt(a))}</option>`).join("");
     const dis = ed ? "" : "disabled";
     box.innerHTML = `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="split-btn" onclick="reembolsoCerrar()">← Mis reembolsos</button>`
-      + `<span>${etiqueta(actual.status, actual)}</span>${actual.status === "Devuelto" && actual.reviewComment ? `<span style="color:#A13A3A">Motivo: ${esc(actual.reviewComment)}</span>` : ""}</div>`
+      + `<span>${etiqueta(actual.status, actual)}${estadoPago(actual)}</span>${actual.status === "Devuelto" && actual.reviewComment ? `<span style="color:#A13A3A">Motivo: ${esc(actual.reviewComment)}</span>` : ""}</div>`
       + `<div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-end;margin-top:14px">`
       + `<label style="flex:1 1 280px"><b>Nombre del reembolso</b><br><input ${dis} value="${esc(actual.name || "")}" placeholder="Ej. Viaje a Monterrey, comida con cliente..." onchange="reembolsoEncabezado('name',this.value)" style="width:100%;box-sizing:border-box"></label>`
       + `<label><b>Fecha de solicitud</b><br><input type="date" ${dis} value="${usAIso(actual.requestDate)}" onchange="reembolsoEncabezado('requestDate',this.value)" style="width:160px"></label>`
@@ -369,6 +378,107 @@
   async function cargarAdmin() {
     try { recibidos = window.reembolsosRecibidos ? await window.reembolsosRecibidos() : []; } catch (e) { console.error(e); recibidos = []; }
     pintarAdmin();
+    sincronizarPagos();
+  }
+
+  // ---------- Conexión con el sistema de Peninsula (pagos) ----------
+  const CLAVE_PS = "peninsulaConexion";
+  function conexionPs(pedir) {
+    let c = null;
+    try { c = JSON.parse(localStorage.getItem(CLAVE_PS) || "null"); } catch (e) {}
+    if (c && c.url && c.clave) return c;
+    if (!pedir) return null;
+    const url = prompt("Dirección del sistema de Peninsula (la ves en Peninsula → Reembolsos), por ejemplo https://peninsula-steel.vercel.app:", (c && c.url) || "https://");
+    if (!url) return null;
+    const clave = prompt("Clave de conexión (Peninsula → Reembolsos → Clave):");
+    if (!clave) return null;
+    c = { url: url.trim().replace(/\/+$/, ""), clave: clave.trim() };
+    try { localStorage.setItem(CLAVE_PS, JSON.stringify(c)); } catch (e) {}
+    return c;
+  }
+  window.peninsulaOlvidarConexion = () => { try { localStorage.removeItem(CLAVE_PS); } catch (e) {} alert("Listo. La próxima vez te pedirá la dirección y la clave."); };
+  async function llamarPs(c, ruta, opciones) {
+    const r = await fetch(c.url + "/api/reembolsos" + ruta, { ...opciones, headers: { ...(opciones && opciones.headers), "X-Token": c.clave } });
+    let j = {}; try { j = await r.json(); } catch (e) {}
+    if (r.status === 401) { try { localStorage.removeItem(CLAVE_PS); } catch (e) {} }
+    if (!r.ok) throw new Error(j.error || ("Peninsula respondió " + r.status));
+    return j;
+  }
+  const aBase64 = bytes => { let s = ""; const b = new Uint8Array(bytes); for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); };
+  const usAIsoFecha = us => { const m = String(us || "").match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); return m ? m[3] + "-" + m[1].padStart(2, "0") + "-" + m[2].padStart(2, "0") : ""; };
+
+  window.reembolsoPeninsula = async function (id) {
+    const r = recibidos.find(x => x.id === id); if (!r) return;
+    const c = conexionPs(true); if (!c) return;
+    const emp = (s.employees || []).find(e => String(e.name || "").trim().toLowerCase() === String(r.ownerName || "").trim().toLowerCase());
+    let recordado = {}; try { recordado = JSON.parse(localStorage.getItem("peninsulaVendors") || "{}"); } catch (e) {}
+    const md = (r.requestDate || "").split("/");
+    const numSug = "REEMB" + (md.length === 3 ? md[0].padStart(2, "0") + md[1].padStart(2, "0") : "") + String(r.id).slice(-3).toUpperCase();
+    const datos = await new Promise(res => {
+      const f = document.createElement("div");
+      f.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:10000;display:flex;align-items:center;justify-content:center;padding:16px";
+      const campo = (cid, etq, val, tipo, pista) => `<label style="display:block;margin:8px 0"><b>${etq}</b>${pista ? `<br><small style="color:#5F6E70">${pista}</small>` : ""}<br><input id="${cid}" type="${tipo || "text"}" value="${esc(val)}" style="width:100%;box-sizing:border-box;padding:8px"></label>`;
+      const hoy = new Date(); hoy.setDate(hoy.getDate() + 7);
+      f.innerHTML = `<div style="background:#fff;border-radius:14px;padding:20px;max-width:460px;width:100%;box-shadow:0 10px 30px rgba(0,0,0,.3)">`
+        + `<h3 style="margin:0 0 4px">📤 Enviar a Peninsula para pago</h3><p style="margin:0 0 6px;color:#5F6E70;font-size:14px">${esc(r.ownerName || r.ownerEmail)} · ${esc(r.name || "")} · USD ${dinero(total(r))}</p>`
+        + campo("psVendor", "Número de vendor en SAP", (emp && emp.vendorNum) || recordado[r.ownerEmail] || "", "text", "El del empleado como proveedor. Debe coincidir con el del lote de pago.")
+        + campo("psNumero", "Número de factura / Reference", numSug, "text", "Usa el mismo número cuando lo contabilices en SAP, para que se ligue solo al lote.")
+        + campo("psVence", "Vencimiento", hoy.toISOString().slice(0, 10), "date")
+        + `<div style="display:flex;gap:8px;justify-content:space-between;margin-top:14px;flex-wrap:wrap"><button type="button" class="split-btn" id="psOlvidar">Cambiar conexión</button>`
+        + `<span style="display:flex;gap:8px"><button type="button" class="split-btn" id="psCancel">Cancelar</button><button type="button" class="primary" style="width:auto" id="psOk">Enviar</button></span></div></div>`;
+      document.body.appendChild(f);
+      const v = k => f.querySelector("#" + k).value.trim();
+      f.querySelector("#psCancel").onclick = () => { f.remove(); res(null); };
+      f.querySelector("#psOlvidar").onclick = () => { f.remove(); window.peninsulaOlvidarConexion(); res(null); };
+      f.querySelector("#psOk").onclick = () => {
+        if (!v("psNumero")) { alert("Escribe el número de factura / Reference."); return; }
+        const d = { vendor: v("psVendor"), numero: v("psNumero"), vence: v("psVence") };
+        f.remove(); res(d);
+      };
+    });
+    if (!datos) return;
+    if (datos.vendor) { recordado[r.ownerEmail] = datos.vendor; try { localStorage.setItem("peninsulaVendors", JSON.stringify(recordado)); } catch (e) {} }
+    const aviso = t => { const el = document.getElementById("reembolsoAdminAviso"); if (el) el.textContent = t; };
+    try {
+      const api = window.ReporteAPI; if (!api) throw new Error("El generador de reportes todavía no está listo. Recarga la página.");
+      aviso("Preparando el PDF con comprobantes...");
+      const bytes = await api.pdf(comoReporte(r), true, aviso);
+      const b64 = aBase64(bytes);
+      if (b64.length > 4300000) throw new Error("El PDF pesa demasiado para enviarlo (" + (bytes.length / 1048576).toFixed(1) + " MB; el máximo es 3 MB). Descárgalo y súbelo a mano en Peninsula.");
+      aviso("Enviando a Peninsula...");
+      const j = await llamarPs(c, "", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+        id: r.id, empleado: r.ownerName || r.ownerEmail, correo: r.ownerEmail, nombre: r.name || "", fechaSolicitud: usAIsoFecha(r.requestDate),
+        total: total(r), numero: datos.numero, proveedorNum: datos.vendor, vencimiento: datos.vence, pdf: b64 }) });
+      await window.pagoReembolso(r.id, { peninsulaId: j.facturaId, peninsulaNumero: datos.numero, payStatus: "Enviado", sentToPayAt: new Date().toISOString() });
+      aviso("");
+      alert("Listo. El reembolso llegó a Peninsula como factura autorizada" + (j.repetido ? " (ya estaba enviado antes)" : "") + ".\n\nCuando lo agregues a un lote de pago, " + (r.ownerName || "el empleado") + " verá la fecha programada en su pantalla.");
+      await cargarAdmin();
+    } catch (e) { console.error(e); aviso(""); alert("No se pudo enviar a Peninsula. " + (e.message || "")); }
+  };
+
+  // Trae de Peninsula si los reembolsos enviados ya están en un lote (fecha) o pagados, y lo guarda para el empleado.
+  let sincronizando = false;
+  async function sincronizarPagos() {
+    if (sincronizando || !esAdmin()) return;
+    const c = conexionPs(false); if (!c) return;
+    const enviados = recibidos.filter(r => r.peninsulaId && r.payStatus !== "Pagado");
+    if (!enviados.length) return;
+    sincronizando = true;
+    try {
+      const estado = await llamarPs(c, "/estado?ids=" + enviados.map(r => r.peninsulaId).join(","), { method: "GET" });
+      let hubo = false;
+      for (const r of enviados) {
+        const e = estado[r.peninsulaId]; if (!e) continue;
+        const cambios = e.estado === "pagada" ? { payStatus: "Pagado", paidDate: e.fechaPago || e.fechaLote || "", payBatch: e.lote, payDate: e.fechaLote, status: "Pagado" }
+          : e.estado === "programada" ? { payStatus: "Programado", payBatch: e.lote, payDate: e.fechaLote } : null;
+        if (!cambios || (r.payStatus === cambios.payStatus && r.payDate === cambios.payDate && r.payBatch === cambios.payBatch)) continue;
+        await window.pagoReembolso(r.id, cambios);
+        Object.assign(r, cambios); hubo = true;
+        const actualR = recibidos.find(x => x.id === r.id); if (actualR) Object.assign(actualR, cambios);
+      }
+      if (hubo) pintarAdmin();
+    } catch (e) { console.warn("No se pudo consultar Peninsula:", e); }
+    finally { sincronizando = false; }
   }
   function pintarAdmin() {
     if (!esAdmin()) return;
@@ -387,9 +497,10 @@
       + `<button class="split-btn" onclick="reembolsosActualizar()">🔄 Actualizar</button>`
       + (filas.length ? `<div style="overflow-x:auto"><table style="margin-top:10px"><thead><tr><th>Solicitante</th><th>Reembolso</th><th>Fecha de solicitud</th><th style="text-align:right">Gastos</th><th style="text-align:right">Total USD</th><th>Firmado</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>`
         + filas.map(r => `<tr><td>${esc(r.ownerName || r.ownerEmail)}</td><td><b>${esc(r.name || "Sin nombre")}</b></td><td>${esc(r.requestDate || "")}</td><td style="text-align:right">${(r.items || []).length}</td><td style="text-align:right">${dinero(total(r))}</td>`
-          + `<td>${esc(r.signedName || "")}<br><small>${fechaHora(r.signedAt)}</small></td><td>${etiqueta(r.status, r)}${r.bossApprovedName ? `<br><small style="color:#2F7A68">✔ Autorizó ${esc(r.bossApprovedName)} · ${fechaHora(r.bossApprovedAt)}</small>` : ""}${r.reviewComment ? "<br><small>" + (r.reviewedByName ? esc(r.reviewedByName) + ": " : "") + esc(r.reviewComment) + "</small>" : ""}</td>`
+          + `<td>${esc(r.signedName || "")}<br><small>${fechaHora(r.signedAt)}</small></td><td>${etiqueta(r.status, r)}${estadoPago(r)}${r.bossApprovedName ? `<br><small style="color:#2F7A68">✔ Autorizó ${esc(r.bossApprovedName)} · ${fechaHora(r.bossApprovedAt)}</small>` : ""}${r.reviewComment ? "<br><small>" + (r.reviewedByName ? esc(r.reviewedByName) + ": " : "") + esc(r.reviewComment) + "</small>" : ""}</td>`
           + `<td style="white-space:nowrap"><button class="split-btn" onclick="reembolsoAdmin('${q(r.id)}','pdf')">⬇️ PDF</button> <button class="split-btn" onclick="reembolsoAdmin('${q(r.id)}','xlsx')">⬇️ Excel</button>`
           + (r.status === "Enviado" ? ` <button class="split-btn" onclick="reembolsoRevisar('${q(r.id)}','Aceptado')">✅ Aceptar</button> <button class="split-btn" onclick="reembolsoRevisar('${q(r.id)}','Devuelto')">↩️ Devolver</button>` : "")
+          + (r.status === "Aceptado" && !r.peninsulaId ? ` <button class="primary" style="width:auto;display:inline-block" onclick="reembolsoPeninsula('${q(r.id)}')">📤 Enviar a Peninsula</button>` : "")
           + (r.status === "Aceptado" ? ` <button class="split-btn" onclick="reembolsoRevisar('${q(r.id)}','Pagado')">💵 Marcar pagado</button>` : "")
           + ` <button class="split-btn" title="Eliminar" onclick="reembolsoAdminEliminar('${q(r.id)}')">🗑️</button>`
           + `</td></tr>`).join("") + `</tbody></table></div>` : "<p>Todavía no hay reembolsos enviados.</p>")

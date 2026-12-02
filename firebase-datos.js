@@ -618,6 +618,10 @@ window.decidirReembolsoJefe = async function (id, autorizar, comentario) {
     getDoc(doc(db, "reembolsos", id)).then(d => { if (d.exists()) window.avisarCorreo("reembolso_autorizado", d.data()); }).catch(e => console.warn(e));
   }
 };
+// Administradora: guarda el envío a Peninsula y el estado de pago que regresa de allá.
+window.pagoReembolso = async function (id, cambios) {
+  await updateDoc(doc(db, "reembolsos", id), JSON.parse(JSON.stringify(cambios)));
+};
 window.estadoReembolso = async function (id, status, comentario) {
   const u = auth.currentUser;
   await updateDoc(doc(db, "reembolsos", id), { status, reviewComment: comentario || "", reviewedBy: norm(u && u.email), reviewedByName: "Cuentas por Pagar", reviewedAt: new Date().toISOString() });
