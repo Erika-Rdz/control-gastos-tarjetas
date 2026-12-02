@@ -642,7 +642,7 @@
       const campo = (id, etq, tipo, val) => `<label style="display:block;margin:8px 0"><b>${etq}</b><br><input id="${id}" type="${tipo}" value="${esc(val)}" ${tipo === "number" ? 'step="0.01"' : ""} style="width:100%;box-sizing:border-box;padding:8px"></label>`;
       f.innerHTML = `<div style="background:#fff;border-radius:14px;padding:20px;max-width:440px;width:100%;box-shadow:0 10px 30px rgba(0,0,0,.3)">`
         + `<h3 style="margin:0 0 4px">📤 Layout SAP</h3><p style="margin:0 0 6px;color:#5F6E70;font-size:14px">${esc(r.employee)} · ${etiquetaMes(r.period)} · USD ${dinero(r.total)}</p>`
-        + campo("sapInv", "Invoice date", "date", fin) + campo("sapPost", "Posting date", "date", fin) + campo("sapRef", "Reference", "text", "")
+        + campo("sapInv", "Invoice date", "date", fin) + campo("sapPost", "Posting date", "date", fin) + campo("sapRef", "Reference", "text", "Credicard" + (m ? m + String(ultimoDia(r.period)).padStart(2, "0") : ""))
         + campo("sapAmt", "Amount", "number", Number(r.total || 0).toFixed(2)) + campo("sapTxt", "Text", "text", textoSug)
         + `<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button type="button" class="split-btn" id="sapCancel">Cancelar</button><button type="button" class="primary" style="width:auto" id="sapOk">Descargar Excel</button></div></div>`;
       document.body.appendChild(f);
@@ -659,29 +659,46 @@
     });
   }
   // Escribe una hoja con el formato SAP para un reporte; regresa la suma de renglones y los avisos.
-  function hojaSap(wb, nombreHoja, r, enc) {
+  const VENDOR_SAP = 4010762; // Proveedor de la tarjeta de crédito en SAP (siempre el mismo)
+  // Formato plano que pidió sistemas: un renglón de títulos y, por cada documento,
+  // el encabezado (Vendor…Text) solo en su primer renglón contable.
+  const COLS_SAP = ["Vendor", "Invoice date", "Posting date", "Reference", "Amount", "Text", "G/L acct", "Amount in doc. curr.", "Tax", "Text", "Cost center"];
+  function hojaSapNueva(wb, nombre) {
+    const ws = wb.addWorksheet(nombre);
+    ws.columns = [12, 13, 13, 16, 12, 34, 13, 20, 6, 60, 13].map(w => ({ width: w }));
+    const enc = ws.getRow(1);
+    COLS_SAP.forEach((c, k) => { enc.getCell(k + 1).value = c; enc.getCell(k + 1).font = { name: "Calibri", size: 11, bold: true }; });
+    return ws;
+  }
+  function documentoSap(ws, fila, r, enc) {
     const { filas, avisos } = renglonesSap(r);
-    const ws = wb.addWorksheet(nombreHoja);
-    ws.columns = [{ width: 16 }, { width: 22 }, { width: 10 }, { width: 60 }, { width: 14 }];
-    const f = { name: "Calibri", size: 11 }, b = { ...f, bold: true };
-    [["Invoice date", enc.inv, "mm/dd/yyyy"], ["Posting date", enc.post, "mm/dd/yyyy"], ["Reference", enc.ref], ["Amount", enc.amt, "#,##0.00"], ["Text", enc.txt]].forEach((e, k) => {
-      const row = ws.getRow(k + 1);
-      row.getCell(1).value = e[0]; row.getCell(1).font = b;
-      row.getCell(2).value = e[1]; row.getCell(2).font = f; if (e[2]) row.getCell(2).numFmt = e[2];
-    });
-    const H = 7;
-    ["G/L acct", "Amount in doc. curr.", "Tax", "Text", "Cost center"].forEach((t2, k) => { const c = ws.getRow(H).getCell(k + 1); c.value = t2; c.font = b; });
     filas.forEach((x, k) => {
-      const row = ws.getRow(H + 1 + k);
-      row.getCell(1).value = x.cuenta; row.getCell(2).value = x.importe; row.getCell(2).numFmt = "0.00";
-      row.getCell(3).value = "I0"; row.getCell(4).value = x.texto; row.getCell(5).value = x.centro;
-      for (let c = 1; c <= 5; c++) row.getCell(c).font = f;
+      const row = ws.getRow(fila + k);
+      if (k === 0) {
+        row.getCell(1).value = VENDOR_SAP;
+        row.getCell(2).value = enc.inv; row.getCell(2).numFmt = "mm/dd/yyyy";
+        row.getCell(3).value = enc.post; row.getCell(3).numFmt = "mm/dd/yyyy";
+        row.getCell(4).value = enc.ref;
+        row.getCell(5).value = enc.amt; row.getCell(5).numFmt = "0.00";
+        row.getCell(6).value = enc.txt;
+      }
+      row.getCell(7).value = x.cuenta;
+      row.getCell(8).value = x.importe; row.getCell(8).numFmt = "0.00";
+      row.getCell(9).value = "I0";
+      row.getCell(10).value = x.texto;
+      row.getCell(11).value = x.centro;
+      row.font = { name: "Calibri", size: 11 };
     });
-    return { suma: Math.round(filas.reduce((a, x) => a + x.importe, 0) * 100) / 100, avisos };
+    return { siguiente: fila + filas.length, suma: Math.round(filas.reduce((a, x) => a + x.importe, 0) * 100) / 100, avisos };
+  }
+  function hojaSap(wb, nombreHoja, r, enc) {
+    const ws = hojaSapNueva(wb, nombreHoja);
+    const d = documentoSap(ws, 2, r, enc);
+    return { suma: d.suma, avisos: d.avisos };
   }
   const textoMes = r => { const m = String(r.period || "").split("-")[1]; return ("Credit card " + (m ? m + "." + String(ultimoDia(r.period)).padStart(2, "0") : "") + " " + (r.employee || "")).trim(); };
 
-  // Layout SAP de todo el mes: una hoja por empleado (cada una es un documento) y una hoja de revisión.
+  // Layout SAP de todo el mes: todos los documentos en una sola hoja, uno debajo de otro, más una hoja de revisión.
   window.reporteSapMes = async function (p) {
     const del = recibidos.filter(r => r.period === p && r.status === "Aceptado").sort((a, b) => String(a.employee).localeCompare(String(b.employee)));
     const pend = recibidos.filter(r => r.period === p && r.status !== "Aceptado");
@@ -692,8 +709,8 @@
     f.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:10000;display:flex;align-items:center;justify-content:center;padding:16px";
     const campo = (id, etq, tipo, val) => `<label style="display:block;margin:8px 0"><b>${etq}</b><br><input id="${id}" type="${tipo}" value="${esc(val)}" style="width:100%;box-sizing:border-box;padding:8px"></label>`;
     f.innerHTML = `<div style="background:#fff;border-radius:14px;padding:20px;max-width:440px;width:100%;box-shadow:0 10px 30px rgba(0,0,0,.3)">`
-      + `<h3 style="margin:0 0 4px">📤 Layout SAP · ${etiquetaMes(p)}</h3><p style="margin:0 0 6px;color:#5F6E70;font-size:14px">${del.length} reporte(s) aceptado(s). Cada empleado sale en su propia hoja, con su total como Amount y "${esc(textoMes(del[0]))}" como Text.</p>`
-      + campo("sapInv", "Invoice date", "date", fin) + campo("sapPost", "Posting date", "date", fin) + campo("sapRef", "Reference (igual para todos)", "text", "")
+      + `<h3 style="margin:0 0 4px">📤 Layout SAP · ${etiquetaMes(p)}</h3><p style="margin:0 0 6px;color:#5F6E70;font-size:14px">${del.length} reporte(s) aceptado(s). Cada empleado es un documento con su total como Amount y "${esc(textoMes(del[0]))}" como Text.</p>`
+      + campo("sapInv", "Invoice date", "date", fin) + campo("sapPost", "Posting date", "date", fin) + campo("sapRef", "Reference (igual para todos)", "text", "Credicard" + p.split("-")[1] + String(ultimoDia(p)).padStart(2, "0"))
       + `<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button type="button" class="split-btn" id="sapCancel">Cancelar</button><button type="button" class="primary" style="width:auto" id="sapOk">Descargar Excel</button></div></div>`;
     document.body.appendChild(f);
     const datos = await new Promise(res => {
@@ -713,13 +730,14 @@
       aviso("Preparando layout SAP del mes...");
       await cargarScript(LIBS.exceljs);
       const wb = new ExcelJS.Workbook();
-      const usados = new Set(), resumen = [], todosAvisos = [];
+      const resumen = [], todosAvisos = [];
+      const ws = hojaSapNueva(wb, "SAP");
+      let fila = 2;
       del.forEach(r => {
-        let base = String(r.employee || "Empleado").replace(/[\\\/\?\*\[\]:]/g, "").slice(0, 28) || "Empleado", nombre = base, n = 2;
-        while (usados.has(nombre.toLowerCase())) nombre = base.slice(0, 26) + " " + n++;
-        usados.add(nombre.toLowerCase());
         const enc = { ...datos, amt: Math.round(Number(r.total || 0) * 100) / 100, txt: textoMes(r) };
-        const { suma, avisos } = hojaSap(wb, nombre, r, enc);
+        const d = documentoSap(ws, fila, r, enc);
+        fila = d.siguiente;
+        const { suma, avisos } = d;
         resumen.push([r.employee, enc.amt, suma, Math.round((enc.amt - suma) * 100) / 100]);
         avisos.forEach(a => todosAvisos.push(r.employee + " · " + a));
       });
