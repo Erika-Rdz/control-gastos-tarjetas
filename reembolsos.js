@@ -107,7 +107,7 @@
       const path = u.uid + "/reembolsos/" + actual.id + "/" + it.id + "/" + Date.now() + "-" + file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
       const r = await fetch(cfg.url + "/storage/v1/object/comprobantes/" + path, { method: "POST", headers: await encabezados("application/pdf"), body: file });
       if (!r.ok) throw new Error(await r.text());
-      it.receiptPath = path; it.receiptName = file.name; it.receiptNA = false; it.receiptNAReason = "";
+      it.receiptPath = path; it.receiptName = file.name; it.receiptCount = 1; it.receiptNA = false; it.receiptNAReason = "";
       await guardarAhora();
       pintarUsuario();
     } catch (e) { console.error(e); alert("No se pudo subir el comprobante. " + (e.message || "")); input.disabled = false; }
@@ -125,6 +125,54 @@
     }
     try { await guardarAhora(); } catch (e) { console.error(e); }
     pintarUsuario();
+  };
+  // Agregar otro PDF o foto al comprobante que ya está (ej. el recibo del hotel y luego el soporte):
+  // se juntan en un solo PDF, primero el que ya estaba y después el nuevo.
+  window.reembolsoAgregar = async function (lineaId, input) {
+    const file = input && input.files && input.files[0];
+    const it = actual && (actual.items || []).find(i => i.id === lineaId);
+    if (!file || !it || !it.receiptPath) return;
+    const esFoto = /^image\//i.test(file.type || "") || /\.(jpe?g|png|webp|heic|heif)$/i.test(file.name || "");
+    if (!esFoto && file.type !== "application/pdf" && !/\.pdf$/i.test(file.name)) { alert("Sube un PDF o una foto."); input.value = ""; return; }
+    if (file.size > 10 * 1024 * 1024) { alert("El archivo no puede pesar más de 10 MB."); input.value = ""; return; }
+    input.disabled = true;
+    let cartel = document.getElementById("reembolsoMsg");
+    if (!cartel) { cartel = document.createElement("div"); cartel.id = "reembolsoMsg"; cartel.style.cssText = "position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#173b67;color:#fff;padding:10px 18px;border-radius:10px;font-size:14px;z-index:9999;display:none;box-shadow:0 6px 18px rgba(0,0,0,.2)"; document.body.appendChild(cartel); }
+    const avisar = t => { cartel.textContent = t; cartel.style.display = t ? "block" : "none"; };
+    try {
+      avisar("📎 Juntando los comprobantes en un solo PDF...");
+      if (!window.PDFLib) await new Promise((ok, mal) => { const sc = document.createElement("script"); sc.src = "https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"; sc.onload = ok; sc.onerror = () => mal(new Error("No se pudo cargar el programa para juntar PDF.")); document.head.appendChild(sc); });
+      const nuevo = esFoto && window.comprobanteComoPdf ? await window.comprobanteComoPdf(file) : file;
+      // PDF que ya estaba
+      const cfg = window.SUPABASE_CONFIG;
+      const s = await fetch(cfg.url + "/storage/v1/object/sign/comprobantes/" + it.receiptPath, { method: "POST", headers: await encabezados("application/json"), body: JSON.stringify({ expiresIn: 300 }) });
+      if (!s.ok) throw new Error(await s.text());
+      const d = await s.json();
+      const viejo = await fetch(cfg.url + "/storage/v1" + (d.signedURL || d.signedUrl));
+      if (!viejo.ok) throw new Error("No se pudo leer el comprobante que ya estaba.");
+      const { PDFDocument } = window.PDFLib;
+      const junto = await PDFDocument.create();
+      for (const bytes of [await viejo.arrayBuffer(), await nuevo.arrayBuffer()]) {
+        let src;
+        try { src = await PDFDocument.load(bytes, { ignoreEncryption: true }); }
+        catch (e) { throw new Error("Uno de los PDF está dañado o protegido y no se puede juntar."); }
+        (await junto.copyPages(src, src.getPageIndices())).forEach(p => junto.addPage(p));
+      }
+      const salida = await junto.save();
+      if (salida.byteLength > 10 * 1024 * 1024) throw new Error("El PDF junto pesaría más de 10 MB.");
+      const base = String(it.receiptName || "comprobante").replace(/\.pdf$/i, "").replace(/ \(\d+ archivos\)$/, "");
+      const cuantos = (Number(it.receiptCount) || 1) + 1;
+      const nombre = base + " (" + cuantos + " archivos).pdf";
+      const u = window.firebaseAuth.currentUser;
+      const path = u.uid + "/reembolsos/" + actual.id + "/" + it.id + "/" + Date.now() + "-" + nombre.replace(/[^a-zA-Z0-9._-]/g, "_");
+      avisar("⬆️ Subiendo comprobante...");
+      const r = await fetch(cfg.url + "/storage/v1/object/comprobantes/" + path, { method: "POST", headers: await encabezados("application/pdf"), body: new Blob([salida], { type: "application/pdf" }) });
+      if (!r.ok) throw new Error(await r.text());
+      it.receiptPath = path; it.receiptName = nombre; it.receiptCount = cuantos; it.receiptNA = false; it.receiptNAReason = "";
+      await guardarAhora();
+      avisar("");
+      pintarUsuario();
+    } catch (e) { console.error(e); avisar(""); alert("No se pudo agregar el comprobante. " + (e.message || "")); input.disabled = false; input.value = ""; }
   };
   window.reembolsoVerPdf = async function (path) {
     try {
@@ -363,6 +411,8 @@
         + `<td style="white-space:nowrap">${i.receiptPath ? `<button class="split-btn" onclick="reembolsoVerPdf('${q(i.receiptPath)}')">👁️ Ver PDF</button> ` : ""}`
         + (!i.receiptPath && i.receiptNA ? `<div style="white-space:normal;max-width:220px;color:#A9741F;font-size:13px"><b>🚫 No aplica:</b> ${esc(i.receiptNAReason || "")}</div>` : "")
         + (ed ? `<label class="split-btn" style="display:inline-block">${i.receiptPath ? "🔄 Reemplazar" : "📷 Foto / PDF"}<input type="file" accept="application/pdf,.pdf,image/*" style="display:none" onchange="reembolsoSubir('${q(i.id)}',this)"></label>` : "")
+        + (ed && i.receiptPath ? ` <label class="split-btn" style="display:inline-block" title="Agrega otro PDF o foto (ej. el soporte del hotel). Se junta con el que ya está en un solo PDF.">➕ Agregar otro<input type="file" accept="application/pdf,.pdf,image/*" style="display:none" onchange="reembolsoAgregar('${q(i.id)}',this)"></label>` : "")
+        + (i.receiptPath && Number(i.receiptCount) > 1 ? `<div style="font-size:12px;color:#5F6E70">📎 ${Number(i.receiptCount)} archivos en un PDF</div>` : "")
         + (ed && !i.receiptPath ? (i.receiptNA ? ` <button class="split-btn" onclick="reembolsoNA('${q(i.id)}',false)">↩️ Quitar</button>` : ` <button class="split-btn" title="Sin comprobante (perdido, cancelado...)" onclick="reembolsoNA('${q(i.id)}',true)">🚫 No aplica</button>`) : "") + `</td>`
         + `<td>${ed ? `<button class="split-btn" title="Quitar" onclick="reembolsoQuitarLinea('${q(i.id)}')">🗑️</button>` : ""}</td></tr>`).join("")
       + `<tr style="background:#eef2f7"><td colspan="5"><b>Total</b></td><td style="text-align:right"><b id="reembolsoTotal">${dinero(total(actual))}</b></td><td colspan="2"></td></tr></tbody></table></div>`
