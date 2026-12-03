@@ -25,7 +25,7 @@
   body.vista-hoja .hoja-box .expense-select{min-width:210px}
   body.vista-hoja .hoja-box .pending-field{background:#fff4e5;border-color:transparent}
   body.vista-hoja .hoja-box .split-btn,body.vista-hoja .hoja-box button{margin:0 0 0 4px;padding:2px 6px;font-size:11px;display:inline-block;width:auto;vertical-align:middle;line-height:1.3}
-  body.vista-hoja .hoja-box .split-summary{display:inline-block;margin:0 0 0 6px;font-size:11px}
+  body.vista-hoja .hoja-box .split-summary{display:inline-block;margin:0 0 0 6px;font-size:11px;padding:1px 7px}
   body.vista-hoja .hoja-box td:nth-child(8) *{display:inline-block;margin-top:0;margin-bottom:0;font-size:11px}
   body.vista-hoja .hoja-box .alcohol-box{display:inline-flex;align-items:center;gap:4px;margin:0 0 0 6px;padding:1px 4px;border-style:solid}
   body.vista-hoja .hoja-box .alcohol-box label{display:inline;margin:0;font-size:11px}

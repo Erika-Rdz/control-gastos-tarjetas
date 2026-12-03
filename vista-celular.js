@@ -188,7 +188,7 @@
     }
     if (dividido) {
       return `<div class="vc-campo"><label>Centro de costos (dividido)</label>`
-        + `<div class="vc-split">${x.centerSplits.map(p => `<div>${esc(p.center)} — <b>${dinero(p.amount)}</b></div>`).join("")}</div>` + (typeof avisoDivision === "function" ? avisoDivision(x) : "")
+        + `<div class="vc-split">${x.centerSplits.map(p => `<div>${esc(p.center)} — <b>${dinero(p.amount)}</b></div>`).join("")}</div>` + (typeof avisoDivision === "function" ? avisoDivision(x, true) : "")
         + (dis ? "" : `<div class="vc-botones"><button type="button" class="vc-btn" onclick="employeeOpenSplits(${i})">✂️ Cambiar división</button></div>`) + `</div>`;
     }
     return `<div class="vc-campo"><label>Centro de costos</label><select ${dis} class="${x.center ? "" : "vc-falta"}" onchange="employeeUpdateField(${i},'center',this.value)">${centerOptions(x.center)}</select>`
