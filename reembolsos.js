@@ -59,6 +59,7 @@
     if (r.payStatus === "Programado") return `<br><small style="color:#2F7A68"><b>📅 Programado para pago: ${fechaCorta(r.payDate) || esc(r.payBatch || "")}</b></small>`;
     return `<br><small style="color:#5F6E70">📤 Enviado a pagos${r.sentToPayAt ? " · " + fechaHora(r.sentToPayAt) : ""}</small>`;
   };
+  const numeroRem = r => r && r.peninsulaNumero ? `<br><small style="color:#5F6E70">${esc(r.peninsulaNumero)}</small>` : "";
 
   // ---------- Formato del reporte (mismo diseño que el reporte mensual) ----------
   function codigoCuenta(nombre) { const a = (s.accounts || []).find(a => a.name === nombre); return a ? String(a.code || "") : ""; }
@@ -331,7 +332,7 @@
       const filas = [...lista].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
       box.innerHTML = `<button class="primary" style="width:auto;display:inline-block" onclick="reembolsoNuevo()">+ Nuevo reembolso</button>`
         + (filas.length ? `<div style="overflow-x:auto"><table style="margin-top:14px"><thead><tr><th>Reembolso</th><th>Fecha de solicitud</th><th style="text-align:right">Gastos</th><th style="text-align:right">Total USD</th><th>Firmado</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>`
-          + filas.map(r => `<tr><td><b>${esc(r.name || "Sin nombre")}</b></td><td>${esc(r.requestDate || fechaHora(r.createdAt))}</td><td style="text-align:right">${(r.items || []).length}</td><td style="text-align:right">${dinero(total(r))}</td>`
+          + filas.map(r => `<tr><td><b>${esc(r.name || "Sin nombre")}</b>${numeroRem(r)}</td><td>${esc(r.requestDate || fechaHora(r.createdAt))}</td><td style="text-align:right">${(r.items || []).length}</td><td style="text-align:right">${dinero(total(r))}</td>`
             + `<td>${esc(r.signedName || "")}<br><small>${fechaHora(r.signedAt)}</small></td><td>${etiqueta(r.status, r)}${estadoPago(r)}${r.status === "Devuelto" && r.reviewComment ? "<br><small>" + esc(r.reviewComment) + "</small>" : ""}</td>`
             + `<td style="white-space:nowrap">${editable(r) ? `<button class="split-btn" onclick="reembolsoAbrir('${q(r.id)}')">✏️ Abrir</button> ` : `<button class="split-btn" onclick="reembolsoAbrir('${q(r.id)}')">👁️ Ver</button> `}`
             + `<button class="split-btn" onclick="reembolsoDescargar('${q(r.id)}','pdf')">⬇️ PDF</button>`
@@ -412,8 +413,10 @@
     const c = conexionPs(true); if (!c) return;
     const emp = (s.employees || []).find(e => String(e.name || "").trim().toLowerCase() === String(r.ownerName || "").trim().toLowerCase());
     let recordado = {}; try { recordado = JSON.parse(localStorage.getItem("peninsulaVendors") || "{}"); } catch (e) {}
-    const md = (r.requestDate || "").split("/");
-    const numSug = "REEMB" + (md.length === 3 ? md[0].padStart(2, "0") + md[1].padStart(2, "0") : "") + String(r.id).slice(-3).toUpperCase();
+    // Número consecutivo de reembolso: REM0001, REM0002… (el siguiente al más alto ya usado)
+    const usados = recibidos.map(x => String(x.peninsulaNumero || "").toUpperCase());
+    const maxRem = usados.reduce((m, n) => { const k = n.match(/^REM(\d+)$/); return k ? Math.max(m, Number(k[1])) : m; }, 0);
+    const numSug = "REM" + String(maxRem + 1).padStart(4, "0");
     const datos = await new Promise(res => {
       const f = document.createElement("div");
       f.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:10000;display:flex;align-items:center;justify-content:center;padding:16px";
@@ -422,7 +425,7 @@
       f.innerHTML = `<div style="background:#fff;border-radius:14px;padding:20px;max-width:460px;width:100%;box-shadow:0 10px 30px rgba(0,0,0,.3)">`
         + `<h3 style="margin:0 0 4px">📤 Enviar a Peninsula para pago</h3><p style="margin:0 0 6px;color:#5F6E70;font-size:14px">${esc(r.ownerName || r.ownerEmail)} · ${esc(r.name || "")} · USD ${dinero(total(r))}</p>`
         + campo("psVendor", "Número de vendor en SAP", (emp && emp.vendorNum) || recordado[r.ownerEmail] || "", "text", "El del empleado como proveedor. Debe coincidir con el del lote de pago.")
-        + campo("psNumero", "Número de factura / Reference", numSug, "text", "Usa el mismo número cuando lo contabilices en SAP, para que se ligue solo al lote.")
+        + campo("psNumero", "Número de reembolso / Reference", numSug, "text", "Consecutivo sugerido. Usa el mismo número cuando lo contabilices en SAP, para que se ligue solo al lote.")
         + campo("psVence", "Vencimiento", hoy.toISOString().slice(0, 10), "date")
         + `<div style="display:flex;gap:8px;justify-content:space-between;margin-top:14px;flex-wrap:wrap"><button type="button" class="split-btn" id="psOlvidar">Cambiar conexión</button>`
         + `<span style="display:flex;gap:8px"><button type="button" class="split-btn" id="psCancel">Cancelar</button><button type="button" class="primary" style="width:auto" id="psOk">Enviar</button></span></div></div>`;
@@ -432,6 +435,7 @@
       f.querySelector("#psOlvidar").onclick = () => { f.remove(); window.peninsulaOlvidarConexion(); res(null); };
       f.querySelector("#psOk").onclick = () => {
         if (!v("psNumero")) { alert("Escribe el número de factura / Reference."); return; }
+        if (usados.includes(v("psNumero").toUpperCase()) && !confirm("El número " + v("psNumero") + " ya se usó en otro reembolso. ¿Usarlo de todos modos?")) return;
         const d = { vendor: v("psVendor"), numero: v("psNumero"), vence: v("psVence") };
         f.remove(); res(d);
       };
@@ -496,7 +500,7 @@
       + `<p>Gastos pagados por los usuarios que solicitan reembolso. Los de empleados con jefe asignado llegan aquí para revisión cuando el jefe los autoriza.</p>`
       + `<button class="split-btn" onclick="reembolsosActualizar()">🔄 Actualizar</button>`
       + (filas.length ? `<div style="overflow-x:auto"><table style="margin-top:10px"><thead><tr><th>Solicitante</th><th>Reembolso</th><th>Fecha de solicitud</th><th style="text-align:right">Gastos</th><th style="text-align:right">Total USD</th><th>Firmado</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>`
-        + filas.map(r => `<tr><td>${esc(r.ownerName || r.ownerEmail)}</td><td><b>${esc(r.name || "Sin nombre")}</b></td><td>${esc(r.requestDate || "")}</td><td style="text-align:right">${(r.items || []).length}</td><td style="text-align:right">${dinero(total(r))}</td>`
+        + filas.map(r => `<tr><td>${esc(r.ownerName || r.ownerEmail)}</td><td><b>${esc(r.name || "Sin nombre")}</b>${numeroRem(r)}</td><td>${esc(r.requestDate || "")}</td><td style="text-align:right">${(r.items || []).length}</td><td style="text-align:right">${dinero(total(r))}</td>`
           + `<td>${esc(r.signedName || "")}<br><small>${fechaHora(r.signedAt)}</small></td><td>${etiqueta(r.status, r)}${estadoPago(r)}${r.bossApprovedName ? `<br><small style="color:#2F7A68">✔ Autorizó ${esc(r.bossApprovedName)} · ${fechaHora(r.bossApprovedAt)}</small>` : ""}${r.reviewComment ? "<br><small>" + (r.reviewedByName ? esc(r.reviewedByName) + ": " : "") + esc(r.reviewComment) + "</small>" : ""}</td>`
           + `<td style="white-space:nowrap"><button class="split-btn" onclick="reembolsoAdmin('${q(r.id)}','pdf')">⬇️ PDF</button> <button class="split-btn" onclick="reembolsoAdmin('${q(r.id)}','xlsx')">⬇️ Excel</button>`
           + (r.status === "Enviado" ? ` <button class="split-btn" onclick="reembolsoRevisar('${q(r.id)}','Aceptado')">✅ Aceptar</button> <button class="split-btn" onclick="reembolsoRevisar('${q(r.id)}','Devuelto')">↩️ Devolver</button>` : "")
