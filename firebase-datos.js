@@ -86,8 +86,10 @@ function jefeDeEmpleado(nombre) {
   return { name: jefe.name, email: norm(jefe.email) };
 }
 
+// Dirección del sistema de Peninsula (la guarda Erika al conectar "Enviar a Peninsula"); los avisos de reembolso salen desde ahí
+function urlPeninsula() { try { const c = JSON.parse(localStorage.getItem("peninsulaConexion") || "null"); return c && c.url ? String(c.url) : ""; } catch (e) { return ""; } }
 function accesosDeseados() {
-  const m = new Map();
+  const m = new Map(), avisoUrl = urlPeninsula();
   (s.employees || []).forEach(e => {
     const email = correoDeEmpleado(e.name);
     if (!email || m.has(email)) return;
@@ -95,7 +97,10 @@ function accesosDeseados() {
     const jefe = jefeDeEmpleado(e.name);
     const jefeEmail = jefe.email && jefe.email !== email ? jefe.email : "";
     m.set(email, { email, employee: e.name, dept: e.dept || "", role: "Empleado", isBoss: false, bossName: "", enabled: true,
-      jefeEmail, jefeNombre: jefeEmail ? jefe.name : "", autoSplit: divisionDe(e) });
+      jefeEmail, jefeNombre: jefeEmail ? jefe.name : "", autoSplit: divisionDe(e),
+      // Correos que reciben un aviso (solo informativo, en inglés) cuando el empleado envía un reembolso
+      avisoReembolso: String(e.avisoReembolso || "").split(/[,;\s]+/).map(norm).filter(x => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x)).join(", "),
+      avisoUrl: e.avisoReembolso ? avisoUrl : "" });
   });
   (s.bosses || []).forEach(b => {
     const email = norm(b.email);
@@ -477,7 +482,9 @@ window.cargarSesionEmpleado = async function (email) {
     jefeEmail: info.jefeEmail || "",
     jefeNombre: info.jefeNombre || "",
     autoSplit: Array.isArray(info.autoSplit) ? info.autoSplit : [],
-    canReimburse: !!info.canReimburse
+    canReimburse: !!info.canReimburse,
+    avisoReembolso: info.avisoReembolso || "",
+    avisoUrl: info.avisoUrl || ""
   };
 };
 

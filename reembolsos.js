@@ -318,6 +318,21 @@
     return f;
   }
 
+  // Aviso solo informativo (en inglés, con el PDF del reembolso) a los correos que Erika configuró para este empleado.
+  // Sale desde el correo de Peninsula; nunca detiene el envío del reembolso si falla.
+  async function avisarJefesReembolso(r, sj) {
+    try {
+      if (!sj.avisoReembolso || !sj.avisoUrl || !window.ReporteAPI) return;
+      const api = window.ReporteAPI, bytes = await api.pdf(comoReporte(r), true);
+      const datos = new Uint8Array(bytes);
+      let b64 = "";
+      if (datos.length <= 3.1 * 1024 * 1024) { let bin = ""; for (let i = 0; i < datos.length; i += 32768) bin += String.fromCharCode.apply(null, datos.subarray(i, i + 32768)); b64 = btoa(bin); }
+      const token = await window.firebaseAuth.currentUser.getIdToken(false);
+      const res = await fetch(sj.avisoUrl.replace(/\/+$/, "") + "/api/reembolsos-aviso", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+        body: JSON.stringify({ reembolsoId: r.id, nombre: r.name || "", empleado: r.ownerName || sj.name || "", total: total(r), gastos: (r.items || []).length, pdf: b64 }) });
+      if (!res.ok) console.warn("Aviso de reembolso:", await res.text());
+    } catch (e) { console.warn("No se pudo mandar el aviso del reembolso:", e); }
+  }
   window.reembolsoFirmar = async function () {
     try { await guardarAhora(); } catch (e) { console.error(e); }
     const f = faltantes(actual);
@@ -346,9 +361,11 @@
         const datos = { ...actual, status: "Enviado", signedName: nombre, signedAt: new Date().toISOString(), total: total(actual), count: actual.items.length, reviewComment: "" };
         delete datos.id;
         await window.guardarReembolso(actual.id, datos);
+        const firmado = { ...datos, id: actual.id };
         dlg.close(); actual = null;
         await cargarUsuario();
         const sj = session() || {};
+        avisarJefesReembolso(firmado, sj);
         alert("Tu reembolso \"" + (datos.name || "") + "\" quedó firmado y enviado " + (sj.jefeEmail ? "a " + (sj.jefeNombre || "tu jefe") + " para su autorización. Cuando lo autorice, pasará a Cuentas por Pagar." : "a Cuentas por Pagar."));
       } catch (e) { console.error(e); mostrar("No se pudo enviar. " + (e.code || e.message || "")); boton.disabled = false; }
     };
