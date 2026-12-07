@@ -73,7 +73,7 @@
       bossApprovedName: r.bossApprovedName || "", bossApprovedBy: r.bossApprovedBy || "", bossApprovedAt: r.bossApprovedAt || "",
       location: fl > tx ? "Florida" : tx > fl ? "Texas" : (fl ? "Florida / Texas" : ""), purpose: (r.name || "Reimbursement") + (r.requestDate ? " (requested " + r.requestDate + ")" : ""),
       period: "", from: fechas[0] || "", to: fechas[fechas.length - 1] || "",
-      lines: items.map(i => ({ date: i.date, amount: Number(i.amount || 0), place: i.place || "", description: i.concept || "", accountCode: i.accountCode || codigoCuenta(i.account), centers: centrosDe(i), receiptPath: i.receiptPath || "", receiptNA: !i.receiptPath && i.receiptNA ? (i.receiptNAReason || "") : "" })),
+      lines: items.map(i => ({ date: i.date, amount: Number(i.amount || 0), place: i.place || "", description: i.concept || "", accountCode: i.accountCode || codigoCuenta(i.account), centers: centrosDe(i), receiptPath: i.receiptPath || "", receiptNA: !i.receiptPath && i.receiptNA ? (i.receiptNAReason || "") : "", note: String(i.note || "").trim() })),
       count: items.length, total: total(r), signedName: r.signedName || "", signedAt: r.signedAt || ""
     };
   }
@@ -468,7 +468,9 @@
       + actual.items.map(i => `<tr>`
         + `<td><input type="date" ${dis} value="${usAIso(i.date)}" onchange="reembolsoCampo('${q(i.id)}','date',this.value)" style="width:140px"></td>`
         + `<td><input ${dis} value="${esc(i.place || "")}" placeholder="Comercio" onchange="reembolsoCampo('${q(i.id)}','place',this.value)" style="min-width:150px"></td>`
-        + `<td><input ${dis} value="${esc(i.concept || "")}" placeholder="Concepto" onchange="reembolsoCampo('${q(i.id)}','concept',this.value)" style="min-width:180px"></td>`
+        + `<td><input ${dis} value="${esc(i.concept || "")}" placeholder="Concepto" onchange="reembolsoCampo('${q(i.id)}','concept',this.value)" style="min-width:180px">`
+        + (ed || i.note ? `<br><input ${dis} value="${esc(i.note || "")}" placeholder="📝 Nota (ej. si el comprobante no cuadra)" title="Sale en el PDF: arriba del comprobante y en la hoja de notas" maxlength="300" onchange="reembolsoCampo('${q(i.id)}','note',this.value)" style="min-width:180px;margin-top:4px;font-size:12px;${i.note ? "background:#FFF6D6;" : ""}">` : "")
+        + `</td>`
         + `<td><select ${dis} class="expense-select" onchange="reembolsoCampo('${q(i.id)}','account',this.value)">${opc(cuentas, i.account, a => (a.code ? a.code + " - " : "") + a.name)}</select></td>`
         + `<td>${celdaCentro(i, ed, dis, centros, opc)}</td>`
         + `<td><input type="number" step="0.01" min="0" ${dis} value="${i.amount || ""}" onchange="reembolsoCampo('${q(i.id)}','amount',this.value)" style="width:110px;text-align:right${dividido(i) && !(Number(i.amount) > 0) ? ";border:2px solid #A13A3A" : ""}" placeholder="${dividido(i) ? "Importe total" : ""}"></td>`

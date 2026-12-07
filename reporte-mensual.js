@@ -281,7 +281,7 @@
     rep.lines.forEach((l, i) => {
       if (y < 70) nuevaPagina(false);
       if (i % 2) pag.drawRectangle({ x: M, y: y - 4, width: W - 2 * M, height: 15, color: rgb(.97, .98, .98) });
-      const vals = [l.date, dinero(l.amount), l.place, (l.receiptNA ? "(No receipt) " : "") + l.description, l.accountCode];
+      const vals = [l.date, dinero(l.amount), l.place, (l.receiptNA ? "(No receipt) " : "") + (l.note ? "(See note) " : "") + l.description, l.accountCode];
       cols.forEach((c, k) => {
         const t = corto(vals[k], reg, 8.5, c.w - 8);
         const ancho = reg.widthOfTextAtSize(t, 8.5);
@@ -368,6 +368,36 @@
       pie(pag);
     }
 
+    // Notas del empleado (ej. por qué el comprobante no cuadra con el importe)
+    const conNota = rep.lines.filter(l => l.note);
+    if (conNota.length) {
+      pag = docu.addPage([W, H]); y = H - M;
+      pag.drawText("Employee Notes", { x: M, y: y - 16, size: 16, font: neg, color: piz });
+      pag.drawText(corto(limpio(rep.employee) + (rep.period ? " - " + etiquetaMes(rep.period) : ""), reg, 10, W - 2 * M), { x: M, y: y - 32, size: 10, font: reg, color: gris });
+      y -= 50;
+      pag.drawText("Notes written by the employee for these expenses (for example, when the receipt does not match the amount).", { x: M, y, size: 9, font: reg, color: gris });
+      y -= 20;
+      const cs = [{ t: "Date", x: M, w: 62 }, { t: "Amount", x: M + 62, w: 66, der: true }, { t: "Place", x: M + 140, w: 130 }, { t: "Note", x: M + 274, w: W - M - (M + 274) }];
+      const encab = () => {
+        pag.drawRectangle({ x: M, y: y - 4, width: W - 2 * M, height: 18, color: piz });
+        cs.forEach(c => { const an = neg.widthOfTextAtSize(c.t, 9); pag.drawText(c.t, { x: c.der ? c.x + c.w - an - 4 : c.x + 4, y: y + 1, size: 9, font: neg, color: rgb(1, 1, 1) }); });
+        y -= 20;
+      };
+      encab();
+      conNota.forEach((l, i) => {
+        const palabras = limpio(l.note).split(/\s+/), lineas = []; let act = "";
+        palabras.forEach(p => { const prueba = act ? act + " " + p : p; if (reg.widthOfTextAtSize(prueba, 8.5) > cs[3].w - 8 && act) { lineas.push(act); act = p; } else act = prueba; });
+        if (act) lineas.push(act);
+        const alto = 15 * Math.max(1, lineas.length);
+        if (y - alto < 70) { pie(pag); pag = docu.addPage([W, H]); y = H - M - 20; encab(); }
+        if (i % 2) pag.drawRectangle({ x: M, y: y - alto + 11, width: W - 2 * M, height: alto, color: rgb(.97, .98, .98) });
+        [l.date, dinero(l.amount), l.place].forEach((v, k) => { const c = cs[k], tx = corto(v, reg, 8.5, c.w - 8), an = reg.widthOfTextAtSize(tx, 8.5); pag.drawText(tx, { x: c.der ? c.x + c.w - an - 4 : c.x + 4, y, size: 8.5, font: reg }); });
+        lineas.forEach((ln, k) => pag.drawText(ln, { x: cs[3].x + 4, y: y - 15 * k, size: 8.5, font: reg }));
+        y -= alto;
+      });
+      pie(pag);
+    }
+
     if (conComprobantes) {
       const conPdf = rep.lines.filter(l => l.receiptPath);
       for (let i = 0; i < conPdf.length; i++) {
@@ -383,6 +413,15 @@
               const ancho = reg.widthOfTextAtSize(limpio(etiqueta), 8) + 10;
               p.drawRectangle({ x: 8, y: 8, width: Math.min(ancho, p.getWidth() - 16), height: 14, color: rgb(1, 1, 1), opacity: .9 });
               p.drawText(corto(etiqueta, reg, 8, p.getWidth() - 26), { x: 13, y: 12, size: 8, font: reg, color: piz });
+              // Nota del empleado arriba del comprobante, en un recuadro amarillo
+              if (l.note) {
+                const anchoMax = p.getWidth() - 16, palabras = limpio("Note: " + l.note).split(/\s+/), lineas = []; let act = "";
+                palabras.forEach(w => { const prueba = act ? act + " " + w : w; if (neg.widthOfTextAtSize(prueba, 9) > anchoMax - 12 && act) { lineas.push(act); act = w; } else act = prueba; });
+                if (act) lineas.push(act);
+                const alto = 12 * lineas.length + 8, tope = p.getHeight() - 8;
+                p.drawRectangle({ x: 8, y: tope - alto, width: anchoMax, height: alto, color: rgb(1, .96, .7), opacity: .95, borderColor: rgb(.85, .65, .1), borderWidth: 1 });
+                lineas.forEach((ln, j) => p.drawText(ln, { x: 14, y: tope - 14 - 12 * j, size: 9, font: neg, color: rgb(.35, .25, 0) }));
+              }
             }
           });
         } catch (e) {
