@@ -494,8 +494,11 @@ window.guardarGastoEmpleado = async function (x) {
   if (!id) return;
   const previo = x._base || {};
   const cambios = {};
+  // Vacío (sin dato, "", false) contra vacío no es un cambio: así no se mandan campos de más
+  const vacio = v => v === undefined || v === null || v === "" || v === false;
   CAMPOS_EMPLEADO.forEach(k => {
     const valor = x[k] === undefined ? null : x[k];
+    if (vacio(previo[k]) && vacio(valor)) return;
     if (!iguales(previo[k], valor)) cambios[k] = x[k] === undefined ? deleteField() : JSON.parse(JSON.stringify(x[k]));
   });
   if (!Object.keys(cambios).length) return;
