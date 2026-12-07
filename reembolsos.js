@@ -96,13 +96,20 @@
     return { apikey: cfg.publishableKey, Authorization: "Bearer " + await u.getIdToken(false), "Content-Type": tipo };
   }
   window.reembolsoSubir = async function (lineaId, input) {
-    const file = input && input.files && input.files[0];
+    let file = input && input.files && input.files[0];
     const it = actual && (actual.items || []).find(i => i.id === lineaId);
     if (!file || !it) return;
-    if (file.type !== "application/pdf" && !/\.pdf$/i.test(file.name)) { alert("El comprobante debe ser un archivo PDF."); input.value = ""; return; }
-    if (file.size > 10 * 1024 * 1024) { alert("El PDF no puede pesar más de 10 MB."); input.value = ""; return; }
+    const esFoto = /^image\//i.test(file.type || "") || /\.(jpe?g|png|webp|heic|heif)$/i.test(file.name || "");
+    if (!esFoto && file.type !== "application/pdf" && !/\.pdf$/i.test(file.name)) { alert("Sube un PDF, una foto o una captura de pantalla."); input.value = ""; return; }
+    if (file.size > 10 * 1024 * 1024) { alert("El archivo no puede pesar más de 10 MB."); input.value = ""; return; }
     input.disabled = true;
     try {
+      // Foto o captura de pantalla: se convierte a PDF
+      if (esFoto) {
+        if (!window.comprobanteComoPdf) throw new Error("No se pudo convertir la imagen a PDF.");
+        const pdf = await window.comprobanteComoPdf(file);
+        file = new File([pdf], String(file.name || "captura").replace(/\.[^.]+$/, "") + ".pdf", { type: "application/pdf" });
+      }
       const u = window.firebaseAuth.currentUser, cfg = window.SUPABASE_CONFIG;
       const path = u.uid + "/reembolsos/" + actual.id + "/" + it.id + "/" + Date.now() + "-" + file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
       const r = await fetch(cfg.url + "/storage/v1/object/comprobantes/" + path, { method: "POST", headers: await encabezados("application/pdf"), body: file });
@@ -128,7 +135,7 @@
   };
   // Agregar otro PDF o foto al comprobante que ya está (ej. el recibo del hotel y luego el soporte):
   // se juntan en un solo PDF, primero el que ya estaba y después el nuevo.
-  window.reembolsoAgregar = async function (lineaId, input) {
+  window.reembolsoAgregarComprobante = async function (lineaId, input) {
     const file = input && input.files && input.files[0];
     const it = actual && (actual.items || []).find(i => i.id === lineaId);
     if (!file || !it || !it.receiptPath) return;
@@ -222,6 +229,46 @@
       const el = document.getElementById("reembolsoAviso");
       if (el) el.innerHTML = `<span style="color:#2F7A68">💾 Se guardó el reembolso <b>${esc(nombre)}</b>. Cuando esté listo, búscalo en la lista y da clic en <b>✍️ Firmar y enviar</b>.</span>`;
     } catch (e) { console.error(e); alert("No se pudo guardar. " + (e.code || e.message || "")); }
+  };
+  // Pegar una captura de pantalla (Print Screen / recorte) como comprobante: si ya hay uno, se junta en el mismo PDF
+  window.reembolsoPegar = async function (lineaId) {
+    const it = actual && (actual.items || []).find(i => i.id === lineaId);
+    if (!it) return;
+    const usar = blob => {
+      const file = new File([blob], "captura-" + new Date().toISOString().slice(0, 10) + ".png", { type: blob.type || "image/png" });
+      const falso = { files: [file], disabled: false, value: "" };
+      return it.receiptPath ? window.reembolsoAgregarComprobante(lineaId, falso) : window.reembolsoSubir(lineaId, falso);
+    };
+    // 1) Leer el portapapeles directo (Chrome / Edge lo permiten con un clic)
+    try {
+      if (navigator.clipboard && navigator.clipboard.read) {
+        for (const x of await navigator.clipboard.read()) {
+          const tipo = x.types.find(t => /^image\//.test(t));
+          if (tipo) return usar(await x.getType(tipo));
+        }
+        alert("No hay ninguna imagen copiada. Toma la captura (Print Screen o Windows + Shift + S) y vuelve a dar \"Pegar captura\".");
+        return;
+      }
+    } catch (e) { /* sin permiso: se pide Ctrl+V */ }
+    // 2) Si el navegador no deja leerlo, se espera Ctrl+V
+    let caja = document.getElementById("pegarCaptura");
+    if (!caja) {
+      caja = document.createElement("div"); caja.id = "pegarCaptura";
+      caja.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;z-index:9999";
+      caja.innerHTML = '<div style="background:#fff;padding:22px 26px;border-radius:12px;max-width:340px;text-align:center;font-size:15px">📋 Presiona <b>Ctrl + V</b> para pegar la captura<br><br><button class="split-btn" type="button">Cancelar</button></div>';
+      document.body.appendChild(caja);
+    }
+    caja.style.display = "flex";
+    const cerrar = () => { caja.style.display = "none"; document.removeEventListener("paste", alPegar); };
+    caja.querySelector("button").onclick = cerrar;
+    function alPegar(ev) {
+      const item = [...((ev.clipboardData && ev.clipboardData.items) || [])].find(x => /^image\//.test(x.type));
+      cerrar();
+      if (!item) { alert("Lo que pegaste no es una imagen."); return; }
+      ev.preventDefault();
+      usar(item.getAsFile());
+    }
+    document.addEventListener("paste", alPegar);
   };
   // Firmar y enviar directo desde la lista.
   window.reembolsoFirmarDesdeLista = function (id) {
@@ -428,7 +475,8 @@
         + `<td style="white-space:nowrap">${i.receiptPath ? `<button class="split-btn" onclick="reembolsoVerPdf('${q(i.receiptPath)}')">👁️ Ver PDF</button> ` : ""}`
         + (!i.receiptPath && i.receiptNA ? `<div style="white-space:normal;max-width:220px;color:#A9741F;font-size:13px"><b>🚫 No aplica:</b> ${esc(i.receiptNAReason || "")}</div>` : "")
         + (ed ? `<label class="split-btn" style="display:inline-block">${i.receiptPath ? "🔄 Reemplazar" : "📷 Foto / PDF"}<input type="file" accept="application/pdf,.pdf,image/*" style="display:none" onchange="reembolsoSubir('${q(i.id)}',this)"></label>` : "")
-        + (ed && i.receiptPath ? ` <label class="split-btn" style="display:inline-block" title="Agrega otro PDF o foto (ej. el soporte del hotel). Se junta con el que ya está en un solo PDF.">➕ Agregar otro<input type="file" accept="application/pdf,.pdf,image/*" style="display:none" onchange="reembolsoAgregar('${q(i.id)}',this)"></label>` : "")
+        + (ed && i.receiptPath ? ` <label class="split-btn" style="display:inline-block" title="Agrega otro PDF o foto (ej. el soporte del hotel). Se junta con el que ya está en un solo PDF.">➕ Agregar otro<input type="file" accept="application/pdf,.pdf,image/*" style="display:none" onchange="reembolsoAgregarComprobante('${q(i.id)}',this)"></label>` : "")
+        + (ed ? ` <button type="button" class="split-btn" title="Pega una captura de pantalla (Print Screen o Windows + Shift + S). Si ya hay comprobante, se junta en el mismo PDF." onclick="reembolsoPegar('${q(i.id)}')">📋 Pegar captura</button>` : "")
         + (i.receiptPath && Number(i.receiptCount) > 1 ? `<div style="font-size:12px;color:#5F6E70">📎 ${Number(i.receiptCount)} archivos en un PDF</div>` : "")
         + (ed && !i.receiptPath ? (i.receiptNA ? ` <button class="split-btn" onclick="reembolsoNA('${q(i.id)}',false)">↩️ Quitar</button>` : ` <button class="split-btn" title="Sin comprobante (perdido, cancelado...)" onclick="reembolsoNA('${q(i.id)}',true)">🚫 No aplica</button>`) : "") + `</td>`
         + `<td>${ed ? `<button class="split-btn" title="Quitar" onclick="reembolsoQuitarLinea('${q(i.id)}')">🗑️</button>` : ""}</td></tr>`).join("")
