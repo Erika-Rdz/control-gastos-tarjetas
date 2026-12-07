@@ -499,7 +499,14 @@ window.guardarGastoEmpleado = async function (x) {
     if (!iguales(previo[k], valor)) cambios[k] = x[k] === undefined ? deleteField() : JSON.parse(JSON.stringify(x[k]));
   });
   if (!Object.keys(cambios).length) return;
-  await updateDoc(doc(db, "gastos", id), cambios);
+  try {
+    await updateDoc(doc(db, "gastos", id), cambios);
+  } catch (e) {
+    // Para saber por qué Firebase no dejó guardar: qué campos se mandaron y de quién es el gasto
+    const u = auth.currentUser;
+    throw new Error((e.code || e.message || "error") + " · campos: " + Object.keys(cambios).join(", ")
+      + " · gasto de: " + (x.employeeEmail || "?") + " · sesión: " + (u ? u.email : "?") + " · id: " + id);
+  }
   x._base = base(x);
 };
 
