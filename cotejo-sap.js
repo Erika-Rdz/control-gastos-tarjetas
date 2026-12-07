@@ -17,12 +17,25 @@
     if (x.statementPeriod) { const m = String(x.statementPeriod).match(/^(\d{4})-(\d{1,2})$/); if (m) return { y: +m[1], m: +m[2] - 1 }; }
     return fecha(x.postingDate || x.date);
   }
+  // Empleados sin repetir: "Sylvia Miranda" y "Sylvia  miranda " son la misma persona
   function empleados() {
-    const n = [];
-    (s.employees || []).forEach(e => { if (e.name && !n.includes(e.name)) n.push(e.name); });
-    (s.expenses || []).forEach(x => { if (x.employee && !n.includes(x.employee)) n.push(x.employee); });
-    return n;
+    const n = [], vistos = new Set();
+    const agregar = t => { const k = norm(t); if (k && !vistos.has(k)) { vistos.add(k); n.push(String(t).trim()); } };
+    (s.employees || []).forEach(e => agregar(e.name));
+    (s.expenses || []).forEach(x => agregar(x.employee));
+    return n.sort((a, b) => a.localeCompare(b));
   }
+  // Documentos que ligaste a mano a un empleado, o que quitaste del cotejo (se guardan en este navegador)
+  const LLAVE = "cotejoSapLigas";
+  let memoria = null; // por si el navegador no deja guardar: al menos dura mientras la página esté abierta
+  function ligas() { if (memoria) return Object.assign({}, memoria); try { memoria = JSON.parse(localStorage.getItem(LLAVE) || "{}") || {}; } catch (e) { memoria = {}; } return Object.assign({}, memoria); }
+  function guardarLigas(x) { memoria = x; try { localStorage.setItem(LLAVE, JSON.stringify(x)); } catch (e) { /* sin almacenamiento */ } }
+  window.cotejoSapLigar = function (doc, sel) {
+    const nombre = sel && sel.value; if (!nombre) return alert("Escoge el empleado.");
+    const x = ligas(); x[doc] = nombre; guardarLigas(x); pintar();
+  };
+  window.cotejoSapQuitar = function (doc) { const x = ligas(); x[doc] = "__quitar"; guardarLigas(x); pintar(); };
+  window.cotejoSapRegresar = function (doc) { const x = ligas(); delete x[doc]; guardarLigas(x); pintar(); };
   // ¿De qué empleado es el texto de SAP? ("*Credit card 11.30 Juan Hernández duties…"): el nombre más largo que aparezca
   function quien(texto, nombres) {
     const t = " " + norm(texto) + " ";
@@ -50,30 +63,36 @@
   }
 
   function cotejar(filasSap, y, m) {
-    const nombres = empleados(), porEmp = new Map(), sinEmp = [];
+    const nombres = empleados(), porEmp = new Map(), sinEmp = [], quitados = [], lg = ligas();
+    const canon = t => nombres.find(n => norm(n) === norm(t)) || "";
     filasSap.forEach(f => {
-      const n = quien(f.texto, nombres);
+      if (lg[f.doc] === "__quitar") { quitados.push(f); return; }
+      const manual = lg[f.doc] ? canon(lg[f.doc]) : "";
+      const n = manual || quien(f.texto, nombres);
       if (!n) { sinEmp.push(f); return; }
       const x = porEmp.get(n) || { sap: 0, docs: [] };
-      x.sap += f.importe; x.docs.push(f); porEmp.set(n, x);
+      x.sap += f.importe; x.docs.push(Object.assign({}, f, { manual: !!manual })); porEmp.set(n, x);
     });
     const sistema = new Map();
-    (s.expenses || []).forEach(x => { const p = periodo(x); if (p && p.y === y && p.m === m && x.employee) sistema.set(x.employee, (sistema.get(x.employee) || 0) + Number(x.amount || 0)); });
+    (s.expenses || []).forEach(x => { const p = periodo(x), n = canon(x.employee); if (p && p.y === y && p.m === m && n) sistema.set(n, (sistema.get(n) || 0) + Number(x.amount || 0)); });
     const filas = nombres.filter(n => porEmp.has(n) || Math.abs(sistema.get(n) || 0) > 0.004).map(n => {
       const sap = Math.round(((porEmp.get(n) || {}).sap || 0) * 100) / 100, sis = Math.round((sistema.get(n) || 0) * 100) / 100;
       return { nombre: n, sap, sis, dif: Math.round((sis - sap) * 100) / 100, docs: (porEmp.get(n) || {}).docs || [] };
     }).sort((a, b) => (Math.abs(b.dif) > 0.004) - (Math.abs(a.dif) > 0.004) || a.nombre.localeCompare(b.nombre));
-    return { filas, sinEmp };
+    return { filas, sinEmp, quitados };
   }
 
   function pintar() {
     const caja = document.getElementById("cotejoSapRes");
     if (!caja || !ultimo) return;
     const [y, m] = document.getElementById("cotejoSapMes").value.split("-").map(Number);
-    const { filas, sinEmp } = cotejar(ultimo, y, m);
+    const { filas, sinEmp, quitados } = cotejar(ultimo, y, m);
     const tSap = filas.reduce((a, f) => a + f.sap, 0) + sinEmp.reduce((a, f) => a + f.importe, 0), tSis = filas.reduce((a, f) => a + f.sis, 0);
     const mal = filas.filter(f => Math.abs(f.dif) > 0.004).length;
-    const docs = d => d.map(x => esc(x.doc) + (x.tipo ? " (" + esc(x.tipo) + ")" : "") + " " + money(x.importe)).join("<br>");
+    const q = t => String(t).replace(/'/g, "\\'");
+    const docs = d => d.map(x => esc(x.doc) + (x.tipo ? " (" + esc(x.tipo) + ")" : "") + " " + money(x.importe)
+      + (x.manual ? ` <a href="javascript:void 0" title="Lo ligaste a mano: quitar la liga" onclick="cotejoSapRegresar('${q(x.doc)}')">🔗✕</a>` : "")).join("<br>");
+    const opciones = '<option value="">Ligar a…</option>' + empleados().map(n => `<option>${esc(n)}</option>`).join("");
     caja.innerHTML =
       `<p style="margin:10px 0"><b>${mal ? "❌ " + mal + (mal === 1 ? " empleado no cuadra" : " empleados no cuadran") : "✅ Todo cuadra"}</b> · SAP ${money(tSap)} · Sistema ${money(tSis)} · Diferencia ${money(tSis - tSap)}</p>`
       + `<table><thead><tr><th>Empleado</th><th style="text-align:right">SAP</th><th style="text-align:right">Sistema (${MESES[m]} ${y})</th><th style="text-align:right">Diferencia</th><th>Documentos de SAP</th></tr></thead><tbody>`
@@ -82,7 +101,11 @@
         return `<tr style="background:${ok ? "#EEF8F1" : "#FDECEC"}"><td><b>${esc(f.nombre)}</b>${ok ? "" : `<br><small style="color:#A33">${esc(nota)}</small>`}</td><td style="text-align:right">${money(f.sap)}</td><td style="text-align:right">${money(f.sis)}</td><td style="text-align:right"><b>${ok ? "✅ 0.00" : money(f.dif)}</b></td><td style="font-size:12px">${docs(f.docs) || "—"}</td></tr>`;
       }).join("")
       + (sinEmp.length ? `<tr><td colspan="5" style="background:#FFF6D6"><b>En SAP sin empleado reconocido</b> (el nombre del texto no es de ningún empleado del sistema):</td></tr>`
-        + sinEmp.map(f => `<tr style="background:#FFFBEA"><td>${esc(f.texto)}</td><td style="text-align:right">${money(f.importe)}</td><td></td><td></td><td style="font-size:12px">${esc(f.doc)} (${esc(f.tipo)})</td></tr>`).join("") : "")
+        + sinEmp.map(f => `<tr style="background:#FFFBEA"><td>${esc(f.texto)}</td><td style="text-align:right">${money(f.importe)}</td>`
+          + `<td colspan="2" style="white-space:nowrap"><select id="lig-${esc(f.doc)}">${opciones}</select> <button type="button" class="split-btn" onclick="cotejoSapLigar('${q(f.doc)}',document.getElementById('lig-${q(f.doc)}'))">🔗 Ligar</button> <button type="button" class="split-btn" title="No cuenta en el cotejo (ej. el pago de la tarjeta)" onclick="cotejoSapQuitar('${q(f.doc)}')">🗑 Quitar</button></td>`
+          + `<td style="font-size:12px">${esc(f.doc)} (${esc(f.tipo)})</td></tr>`).join("") : "")
+      + (quitados.length ? `<tr><td colspan="5" style="background:#F2F2F2"><b>Quitados del cotejo</b> (no cuentan):</td></tr>`
+        + quitados.map(f => `<tr style="background:#FAFAFA;color:#777"><td>${esc(f.texto)}</td><td style="text-align:right">${money(f.importe)}</td><td colspan="2"><button type="button" class="split-btn" onclick="cotejoSapRegresar('${q(f.doc)}')">↩ Regresar</button></td><td style="font-size:12px">${esc(f.doc)} (${esc(f.tipo)})</td></tr>`).join("") : "")
       + `</tbody></table><p><button type="button" class="split-btn" onclick="cotejoSapExcel()">⬇️ Bajar este cotejo en Excel</button></p>`;
   }
 
