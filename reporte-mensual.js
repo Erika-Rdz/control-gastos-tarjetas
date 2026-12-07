@@ -620,6 +620,8 @@
     box.innerHTML = `<h3>📨 Reportes mensuales recibidos ${pendientes ? `(${pendientes} por revisar)` : ""}</h3>`
       + `<p>Reportes firmados por los empleados. Los de empleados con jefe asignado llegan aquí para revisión cuando el jefe los autoriza. El PDF incluye el reporte y todos sus comprobantes.</p>`
       + `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="split-btn" onclick="reportesActualizar()">🔄 Actualizar</button>`
+      + `<button class="split-btn" onclick="abrirDriveTarjetas('tarjetas')" title="Abre en Google Drive la carpeta Accountspayable › Report Credit Card">📁 Report Credit Card (Drive)</button>`
+      + `<button class="split-btn" onclick="abrirDriveTarjetas('ap')" title="Abre en Google Drive la carpeta Accountspayable (facturas y tarjetas)">📁 Accountspayable</button>`
       + `<b>Mes:</b><select class="expense-select" style="width:auto" onchange="reportesMes(this.value)"><option value="">Todos los meses</option>${meses.map(m => `<option value="${m}" ${m === mesAdmin ? "selected" : ""}>${etiquetaMes(m)}</option>`).join("")}</select></div>`
       + (lista.length ? `<div style="overflow-x:auto"><table style="margin-top:10px"><thead><tr><th>Empleado</th><th>Mes</th><th style="text-align:right">Movimientos</th><th style="text-align:right">Total USD</th><th>Firmado</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>`
         + lista.map((r, k) => (k === 0 || lista[k - 1].period !== r.period ? filaMes(r.period, lista) : "") + `<tr><td>${esc(r.employee)}</td><td>${etiquetaMes(r.period)}</td><td style="text-align:right">${r.count}</td><td style="text-align:right">${dinero(r.total)}</td>`
@@ -658,6 +660,16 @@
       await window.peninsulaLlamar("/drive/parte", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: ini.id, n, data: aB64(bytes.subarray(n * TAM, (n + 1) * TAM)) }) });
     }
   }
+  // Accesos directos a las carpetas de Drive (Peninsula guarda los enlaces que manda su programa de Gmail)
+  window.abrirDriveTarjetas = async function (cual) {
+    const v = window.open("about:blank", "_blank");
+    try {
+      const c = await window.peninsulaLlamar("/drive/carpetas");
+      const url = c && c[cual];
+      if (!url) { if (v) v.close(); return alert("Todavía no tengo el enlace de la carpeta. Aparece cuando corra el programa de Gmail de Peninsula (versión 27)."); }
+      if (v) v.location = url; else location.href = url;
+    } catch (e) { if (v) v.close(); alert("No se pudo abrir: " + (e.message || "")); }
+  };
   const avisoDrive = t => { const el = document.getElementById("reporteAdminAviso"); if (el) el.textContent = t; };
   window.reporteDrive = async function (id) {
     const r = recibidos.find(x => x.id === id); if (!r) return;
