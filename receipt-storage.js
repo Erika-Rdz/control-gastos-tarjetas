@@ -58,7 +58,7 @@ document.querySelectorAll("nav button").forEach(btn=>{if(btn.getAttribute("oncli
 (function(){const script=document.createElement("script");script.src="reports.js";document.body.appendChild(script)})();
 
 // Carga el resumen anual por empleado en el Dashboard.
-(function(){const script=document.createElement("script");script.src="dashboard-annual.js";document.body.appendChild(script)})();
+(function(){const script=document.createElement("script");script.src="dashboard-annual.js";script.onload=function(){const c=document.createElement("script");c.src="cotejo-sap.js?v=1";document.body.appendChild(c)};document.body.appendChild(script)})();
 
 // Carga la conciliación manual del estado de cuenta en el Dashboard.
 (function(){const script=document.createElement("script");script.src="statement-summary.js";document.body.appendChild(script)})();
