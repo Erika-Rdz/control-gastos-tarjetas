@@ -522,6 +522,9 @@
     if (!r.ok) throw new Error(j.error || ("Peninsula respondió " + r.status));
     return j;
   }
+  // Para otras partes del sistema (ej. guardar reportes en Drive a través de Peninsula)
+  window.peninsulaLlamar = (ruta, opciones) => { const c = conexionPs(true); if (!c) return Promise.reject(new Error("Falta conectar con Peninsula.")); return llamarPs(c, ruta, opciones); };
+  window.peninsulaConectada = () => !!conexionPs(false);
   const aBase64 = bytes => { let s = ""; const b = new Uint8Array(bytes); for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); };
   const usAIsoFecha = us => { const m = String(us || "").match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); return m ? m[3] + "-" + m[1].padStart(2, "0") + "-" + m[2].padStart(2, "0") : ""; };
 

@@ -600,7 +600,8 @@
     const tot = del.reduce((a, r) => a + Number(r.total || 0), 0);
     return `<tr style="background:#E6F1EE"><td colspan="7" style="padding:10px 8px"><div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">`
       + `<b style="font-size:16px">📅 ${etiquetaMes(p)}</b><span>${del.length} reporte(s) · USD ${dinero(tot)} · ${acept.length} aceptado(s)</span>`
-      + `<button class="split-btn" style="margin-left:auto" onclick="reporteSapMes('${p}')" title="Un solo Excel con todos los reportes aceptados del mes">📤 Layout SAP del mes</button></div></td></tr>`;
+      + `<button class="split-btn" style="margin-left:auto" onclick="reporteDriveMes('${p}')" title="Guarda en Google Drive (Accountspayable › Report Credit Card › año › mes) el PDF de cada reporte aceptado">📁 Guardar en Drive</button>`
+      + `<button class="split-btn" onclick="reporteSapMes('${p}')" title="Un solo Excel con todos los reportes aceptados del mes">📤 Layout SAP del mes</button></div></td></tr>`;
   }
 
   function pintarAdmin() {
@@ -626,13 +627,65 @@
           + `<td style="white-space:nowrap"><button class="split-btn" onclick="reporteAdmin('${q(r.id)}','pdf')">⬇️ PDF</button> <button class="split-btn" onclick="reporteAdmin('${q(r.id)}','xlsx')">⬇️ Excel</button>`
           + (r.status === "Enviado" ? ` <button class="split-btn" onclick="reporteRevisar('${q(r.id)}','Aceptado')">✅ Aceptar</button> <button class="split-btn" onclick="reporteRevisar('${q(r.id)}','Devuelto')">↩️ Devolver</button>` : "")
           + ` <button class="split-btn" title="Layout para contabilizar en SAP" onclick="reporteSap('${q(r.id)}')">📤 Layout SAP</button>`
+          + (r.status === "Aceptado" ? ` <button class="split-btn" title="Guardar este PDF en Google Drive" onclick="reporteDrive('${q(r.id)}')">📁</button>` : "")
+          + `<span class="drive-estado" data-clave="tc-${esc(r.id)}"></span>`
           + ` <button class="split-btn" title="Eliminar" onclick="reporteEliminar('${q(r.id)}')">🗑️</button>`
           + `</td></tr>`).join("") + `</tbody></table></div>`
         : "<p>Todavía no hay reportes enviados.</p>")
       + `<div id="reporteAdminAviso" style="margin-top:8px;color:#5F6E70"></div>`;
+    estadosDrive();
   }
 
   window.reportesActualizar = refrescarRecibidos;
+
+  // ---------- Guardar en Google Drive (a través de Peninsula y su programa de Gmail) ----------
+  const MESES_ES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
+  function datosDrive(r) {
+    const [y, m] = String(r.period || "").split("-");
+    const mes = MESES_ES[Number(m) - 1] || m;
+    return { clave: "tc-" + r.id, carpeta: `Report Credit Card/${y}/${m} ${mes}`, nombre: `${String(r.employee || "").trim()} - ${mes} ${y}.pdf` };
+  }
+  const aB64 = bytes => { let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); };
+  async function mandarDrive(r, aviso) {
+    if (!window.peninsulaLlamar) throw new Error("Falta la conexión con Peninsula.");
+    const d = datosDrive(r);
+    aviso("Armando el PDF de " + r.employee + "...");
+    const bytes = new Uint8Array(await pdf(r, true, aviso));
+    const TAM = 2500000, partes = Math.max(1, Math.ceil(bytes.length / TAM));
+    const ini = await window.peninsulaLlamar("/drive/inicio", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...d, partes }) });
+    for (let n = 0; n < partes; n++) {
+      aviso(`Enviando ${r.employee} (${n + 1} de ${partes})...`);
+      await window.peninsulaLlamar("/drive/parte", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: ini.id, n, data: aB64(bytes.subarray(n * TAM, (n + 1) * TAM)) }) });
+    }
+  }
+  const avisoDrive = t => { const el = document.getElementById("reporteAdminAviso"); if (el) el.textContent = t; };
+  window.reporteDrive = async function (id) {
+    const r = recibidos.find(x => x.id === id); if (!r) return;
+    try { await mandarDrive(r, avisoDrive); avisoDrive("✅ Listo: " + r.employee + " se guardará en Drive en los próximos minutos (Accountspayable › Report Credit Card)."); estadosDrive(); }
+    catch (e) { console.error(e); avisoDrive(""); alert("No se pudo mandar a Drive. " + (e.message || "")); }
+  };
+  window.reporteDriveMes = async function (p) {
+    const lista = recibidos.filter(r => r.period === p && r.status === "Aceptado");
+    if (!lista.length) return alert("No hay reportes aceptados en " + etiquetaMes(p) + ".");
+    if (!confirm(`Se guardarán en Drive ${lista.length} reporte(s) aceptado(s) de ${etiquetaMes(p)}.\n(Si ya estaban, se reemplazan.)`)) return;
+    let ok = 0; const malos = [];
+    for (const r of lista) { try { await mandarDrive(r, avisoDrive); ok++; } catch (e) { malos.push(r.employee + ": " + (e.message || "error")); } }
+    avisoDrive(`✅ ${ok} reporte(s) enviados; aparecerán en Drive en los próximos minutos (Accountspayable › Report Credit Card › ${p.slice(0, 4)}).` + (malos.length ? " ❌ " + malos.join(" · ") : ""));
+    estadosDrive();
+  };
+  // Cuáles ya están en Drive
+  async function estadosDrive() {
+    const els = [...document.querySelectorAll(".drive-estado[data-clave]")];
+    if (!els.length || !window.peninsulaConectada || !window.peninsulaConectada()) return;
+    try {
+      const est = await window.peninsulaLlamar("/drive/estado?claves=" + encodeURIComponent(els.map(e => e.dataset.clave).join(",")));
+      els.forEach(e => {
+        const x = est[e.dataset.clave];
+        e.innerHTML = !x ? "" : x.estado === "subido" ? ` <a href="${esc(x.url)}" target="_blank" rel="noopener" title="Abrir en Drive" style="color:#2F7A68;font-size:12px">✅ En Drive</a>`
+          : x.estado === "error" ? ` <small style="color:#A33" title="${esc(x.error)}">❌ Drive</small>` : ` <small style="color:#A9741F">⏳ Drive</small>`;
+      });
+    } catch (e) { /* sin conexión con Peninsula */ }
+  }
   window.reporteAdmin = async function (id, tipo) {
     const r = recibidos.find(x => x.id === id); if (!r) return;
     const aviso = t => { const el = document.getElementById("reporteAdminAviso"); if (el) el.textContent = t; };
