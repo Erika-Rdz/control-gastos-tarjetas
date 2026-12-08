@@ -117,7 +117,7 @@
       it.receiptPath = path; it.receiptName = file.name; it.receiptCount = 1; it.receiptNA = false; it.receiptNAReason = "";
       await guardarAhora();
       pintarUsuario();
-    } catch (e) { console.error(e); alert("No se pudo subir el comprobante. " + (e.message || "")); input.disabled = false; }
+    } catch (e) { input.disabled = false; try { input.value = ""; } catch (x) {} if (e && e.cancelado) return; console.error(e); alert("No se pudo subir el comprobante. " + (e.message || "")); }
   };
   window.reembolsoNA = async function (lineaId, poner) {
     const it = actual && (actual.items || []).find(i => i.id === lineaId);
@@ -179,7 +179,7 @@
       await guardarAhora();
       avisar("");
       pintarUsuario();
-    } catch (e) { console.error(e); avisar(""); alert("No se pudo agregar el comprobante. " + (e.message || "")); input.disabled = false; input.value = ""; }
+    } catch (e) { avisar(""); input.disabled = false; try { input.value = ""; } catch (x) {} if (e && e.cancelado) return; console.error(e); alert("No se pudo agregar el comprobante. " + (e.message || "")); }
   };
   window.reembolsoVerPdf = async function (path) {
     try {

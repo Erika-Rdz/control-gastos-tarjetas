@@ -50,6 +50,19 @@
   .vc-nota{font-size:13px;margin-top:6px}
   .vc-cerrado{margin-top:10px;font-size:13px;color:#5F6E70}
   .vc-vacio{padding:20px;text-align:center;color:#5F6E70;background:#fff;border-radius:12px;border:1px solid var(--linea,#D9E2E0)}
+  .vc-crop{position:fixed;inset:0;background:rgba(15,23,42,.82);z-index:10000;display:flex;align-items:center;justify-content:center;padding:12px}
+  .vc-crop-caja{background:#fff;border-radius:12px;padding:12px;max-width:100%;max-height:100%;display:flex;flex-direction:column;align-items:center;gap:8px}
+  .vc-crop-titulo{margin:0;font-weight:700;font-size:16px;color:#1D3B45}
+  .vc-crop-ayuda{margin:0;font-size:13px;color:#5F6E70}
+  .vc-crop-area{position:relative;touch-action:none;user-select:none;-webkit-user-select:none}
+  .vc-crop-area canvas{display:block}
+  .vc-crop-marco{position:absolute;border:2px solid #fff;box-shadow:0 0 0 9999px rgba(0,0,0,.5);cursor:move;touch-action:none}
+  .vc-crop-marco i{position:absolute;width:26px;height:26px;background:#fff;border:2px solid #2F7A68;border-radius:50%;touch-action:none}
+  .vc-crop-marco i[data-e=nw]{left:-14px;top:-14px;cursor:nwse-resize}.vc-crop-marco i[data-e=ne]{right:-14px;top:-14px;cursor:nesw-resize}
+  .vc-crop-marco i[data-e=sw]{left:-14px;bottom:-14px;cursor:nesw-resize}.vc-crop-marco i[data-e=se]{right:-14px;bottom:-14px;cursor:nwse-resize}
+  .vc-crop-area{overflow:hidden}
+  .vc-crop-botones{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+  .vc-crop-ok{background:#2F7A68;color:#fff;border-color:#2F7A68;font-weight:600}
   #vcAviso{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1D3B45;color:#fff;padding:12px 18px;border-radius:10px;z-index:9999;font-size:15px;display:none;box-shadow:0 6px 20px rgba(0,0,0,.25)}
   `;
   document.head.appendChild(css);
@@ -72,6 +85,71 @@
   }
   const esImagen = f => /^image\//i.test(f.type || "") || /\.(jpe?g|png|webp|heic|heif)$/i.test(f.name || "");
 
+  // ---------- Recortar la foto (crop) ----------
+  // Antes de convertir la foto a PDF se muestra con un cuadro que se ajusta con el dedo o el mouse
+  // (arrastra las esquinas o el cuadro). "Recortar" se queda solo con lo de adentro; "Usar completa" no recorta.
+  function recortarFoto(img) {
+    return new Promise((resolver, rechazar) => {
+      const W = img.naturalWidth, H = img.naturalHeight;
+      const capa = document.createElement("div");
+      capa.className = "vc-crop";
+      capa.innerHTML = '<div class="vc-crop-caja"><p class="vc-crop-titulo">✂️ Recorta el recibo</p>'
+        + '<p class="vc-crop-ayuda">Mueve las esquinas para dejar solo el recibo.</p>'
+        + '<div class="vc-crop-area"><canvas></canvas><div class="vc-crop-marco"><i data-e="nw"></i><i data-e="ne"></i><i data-e="sw"></i><i data-e="se"></i></div></div>'
+        + '<div class="vc-crop-botones"><button type="button" class="vc-btn" data-a="cancelar">Cancelar</button>'
+        + '<button type="button" class="vc-btn" data-a="completa">Usar completa</button>'
+        + '<button type="button" class="vc-btn vc-crop-ok" data-a="recortar">✂️ Recortar</button></div></div>';
+      document.body.appendChild(capa);
+      const area = capa.querySelector(".vc-crop-area"), cv = capa.querySelector("canvas"), marco = capa.querySelector(".vc-crop-marco");
+      // La foto se dibuja al tamaño de la pantalla
+      const maxW = Math.min(window.innerWidth - 40, 900), maxH = window.innerHeight - 220;
+      const k = Math.min(maxW / W, maxH / H, 1);
+      const vw = Math.max(1, Math.round(W * k)), vh = Math.max(1, Math.round(H * k));
+      cv.width = vw; cv.height = vh; cv.style.width = vw + "px"; cv.style.height = vh + "px";
+      area.style.width = vw + "px"; area.style.height = vh + "px";
+      cv.getContext("2d").drawImage(img, 0, 0, vw, vh);
+      // Cuadro inicial: casi toda la foto
+      const m = Math.round(Math.min(vw, vh) * 0.04);
+      let r = { x: m, y: m, w: vw - 2 * m, h: vh - 2 * m };
+      const MIN = 30;
+      const pintar = () => { marco.style.left = r.x + "px"; marco.style.top = r.y + "px"; marco.style.width = r.w + "px"; marco.style.height = r.h + "px"; };
+      pintar();
+      let arrastre = null;
+      area.addEventListener("pointerdown", e => {
+        const esquina = e.target.dataset && e.target.dataset.e;
+        if (!esquina && e.target !== marco) return;
+        e.preventDefault();
+        arrastre = { esquina: esquina || "mover", x0: e.clientX, y0: e.clientY, r0: Object.assign({}, r) };
+        try { area.setPointerCapture(e.pointerId); } catch (er) {}
+      });
+      area.addEventListener("pointermove", e => {
+        if (!arrastre) return;
+        e.preventDefault();
+        const dx = e.clientX - arrastre.x0, dy = e.clientY - arrastre.y0, o = arrastre.r0;
+        let x1 = o.x, y1 = o.y, x2 = o.x + o.w, y2 = o.y + o.h;
+        if (arrastre.esquina === "mover") {
+          const nx = Math.min(Math.max(0, o.x + dx), vw - o.w), ny = Math.min(Math.max(0, o.y + dy), vh - o.h);
+          r = { x: nx, y: ny, w: o.w, h: o.h }; pintar(); return;
+        }
+        if (arrastre.esquina.includes("w")) x1 = Math.min(Math.max(0, o.x + dx), x2 - MIN);
+        if (arrastre.esquina.includes("e")) x2 = Math.max(Math.min(vw, x2 + dx), x1 + MIN);
+        if (arrastre.esquina.includes("n")) y1 = Math.min(Math.max(0, o.y + dy), y2 - MIN);
+        if (arrastre.esquina.includes("s")) y2 = Math.max(Math.min(vh, y2 + dy), y1 + MIN);
+        r = { x: x1, y: y1, w: x2 - x1, h: y2 - y1 }; pintar();
+      });
+      const soltar = () => { arrastre = null; };
+      area.addEventListener("pointerup", soltar); area.addEventListener("pointercancel", soltar);
+      capa.addEventListener("click", e => {
+        const a = e.target.dataset && e.target.dataset.a;
+        if (!a) return;
+        capa.remove();
+        if (a === "cancelar") { const er = new Error("Se canceló la foto."); er.cancelado = true; return rechazar(er); }
+        if (a === "completa") return resolver({ x: 0, y: 0, w: W, h: H });
+        resolver({ x: Math.round(r.x / k), y: Math.round(r.y / k), w: Math.round(r.w / k), h: Math.round(r.h / k) });
+      });
+    });
+  }
+
   async function fotoComoJpeg(file) {
     const url = URL.createObjectURL(file);
     try {
@@ -81,10 +159,11 @@
         im.onerror = () => mal(new Error("No se pudo leer la foto. Intenta tomarla de nuevo con la cámara, o súbela como JPG o PDF."));
         im.src = url;
       });
-      const max = 1800, k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
-      const w = Math.round(img.naturalWidth * k), h = Math.round(img.naturalHeight * k);
+      const rc = await recortarFoto(img);
+      const max = 1800, k = Math.min(1, max / Math.max(rc.w, rc.h));
+      const w = Math.max(1, Math.round(rc.w * k)), h = Math.max(1, Math.round(rc.h * k));
       const c = document.createElement("canvas"); c.width = w; c.height = h;
-      const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, w, h); g.drawImage(img, 0, 0, w, h);
+      const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, w, h); g.drawImage(img, rc.x, rc.y, rc.w, rc.h, 0, 0, w, h);
       const blob = await new Promise(ok => c.toBlob(ok, "image/jpeg", 0.82));
       return { bytes: new Uint8Array(await blob.arrayBuffer()), w, h };
     } finally { URL.revokeObjectURL(url); }
@@ -115,7 +194,7 @@
       if (!f || !esImagen(f)) return original(a, input);
       let pdf;
       try { aviso("📷 Preparando la foto..."); pdf = await window.comprobanteComoPdf(f); }
-      catch (e) { console.error(e); aviso(""); alert(e.message || "No se pudo convertir la foto."); if (input) input.value = ""; return; }
+      catch (e) { aviso(""); if (input) input.value = ""; if (e && e.cancelado) return; console.error(e); alert(e.message || "No se pudo convertir la foto."); return; }
       aviso("⬆️ Subiendo comprobante...");
       const falso = { files: [pdf], value: "", disabled: false };
       try { return await original(a, falso); }
