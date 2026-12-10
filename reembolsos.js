@@ -56,7 +56,8 @@
   const estadoPago = r => {
     if (!r || !r.payStatus) return "";
     if (r.payStatus === "Pagado") return `<br><small style="color:#1D3B45"><b>💵 Pagado${r.paidDate ? " el " + fechaCorta(r.paidDate) : ""}</b></small>`;
-    if (r.payStatus === "Programado") return `<br><small style="color:#2F7A68"><b>📅 Programado para pago: ${fechaCorta(r.payDate) || esc(r.payBatch || "")}</b></small>`;
+    if (r.payStatus === "Programado") return `<br><small style="color:#2F7A68"><b>📅 Programado para pago${r.payBatch === "Nómina" ? " en nómina" : ""}: ${fechaCorta(r.payDate) || esc(r.payBatch || "")}</b></small>`;
+    if (r.payStatus === "Nómina") return `<br><small style="color:#5B3B7A"><b>👩‍💼 Enviado a nómina</b> · falta la fecha de pago</small>`;
     return `<br><small style="color:#5F6E70">📤 Enviado a pagos${r.sentToPayAt ? " · " + fechaHora(r.sentToPayAt) : ""}</small>`;
   };
   const numeroRem = r => r && r.peninsulaNumero ? `<br><small style="color:#5F6E70">${esc(r.peninsulaNumero)}</small>` : "";
@@ -67,11 +68,13 @@
     const items = [...(r.items || [])].sort((a, b) => ordenFecha(a.date).localeCompare(ordenFecha(b.date)));
     const fechas = items.map(i => i.date).filter(Boolean);
     let fl = 0, tx = 0; items.forEach(i => centrosDe(i).split(" + ").forEach(c => { if (/\bFL\b/i.test(c)) fl++; if (/\bTX\b/i.test(c)) tx++; }));
+    // Número de reembolso (REM0003…): sale en el título, en Purpose y en el nombre del archivo
+    const num = String(r.peninsulaNumero || "").trim();
     return {
-      title: "Expense Reimbursement Request", fileTitle: "Reimbursement " + (r.name || ""),
+      title: "Expense Reimbursement Request" + (num ? " · " + num : ""), fileTitle: (num ? num + " " : "") + "Reimbursement " + (r.name || ""), number: num,
       employee: r.ownerName || "", email: r.ownerEmail || "", supervisor: r.bossName || "", department: "",
       bossApprovedName: r.bossApprovedName || "", bossApprovedBy: r.bossApprovedBy || "", bossApprovedAt: r.bossApprovedAt || "",
-      location: fl > tx ? "Florida" : tx > fl ? "Texas" : (fl ? "Florida / Texas" : ""), purpose: (r.name || "Reimbursement") + (r.requestDate ? " (requested " + r.requestDate + ")" : ""),
+      location: fl > tx ? "Florida" : tx > fl ? "Texas" : (fl ? "Florida / Texas" : ""), purpose: (num ? num + " · " : "") + (r.name || "Reimbursement") + (r.requestDate ? " (requested " + r.requestDate + ")" : ""),
       period: "", from: fechas[0] || "", to: fechas[fechas.length - 1] || "",
       lines: items.map(i => ({ date: i.date, amount: Number(i.amount || 0), place: i.place || "", description: i.concept || "", accountCode: i.accountCode || codigoCuenta(i.account), centers: centrosDe(i), receiptPath: i.receiptPath || "", receiptNA: !i.receiptPath && i.receiptNA ? (i.receiptNAReason || "") : "", note: String(i.note || "").trim() })),
       count: items.length, total: total(r), signedName: r.signedName || "", signedAt: r.signedAt || ""
@@ -566,7 +569,7 @@
     try {
       const api = window.ReporteAPI; if (!api) throw new Error("El generador de reportes todavía no está listo. Recarga la página.");
       aviso("Preparando el PDF con comprobantes...");
-      const bytes = await api.pdf(comoReporte(r), true, aviso);
+      const bytes = await api.pdf(comoReporte({ ...r, peninsulaNumero: datos.numero }), true, aviso);
       const b64 = aBase64(bytes);
       if (b64.length > 4300000) throw new Error("El PDF pesa demasiado para enviarlo (" + (bytes.length / 1048576).toFixed(1) + " MB; el máximo es 3 MB). Descárgalo y súbelo a mano en Peninsula.");
       aviso("Enviando a Peninsula...");
@@ -594,7 +597,8 @@
       for (const r of enviados) {
         const e = estado[r.peninsulaId]; if (!e) continue;
         const cambios = e.estado === "pagada" ? { payStatus: "Pagado", paidDate: e.fechaPago || e.fechaLote || "", payBatch: e.lote, payDate: e.fechaLote, status: "Pagado" }
-          : e.estado === "programada" ? { payStatus: "Programado", payBatch: e.lote, payDate: e.fechaLote } : null;
+          : e.estado === "programada" ? { payStatus: "Programado", payBatch: e.lote, payDate: e.fechaLote }
+          : e.estado === "nomina" ? { payStatus: "Nómina", payBatch: "Nómina", payDate: "" } : null;
         if (!cambios || (r.payStatus === cambios.payStatus && r.payDate === cambios.payDate && r.payBatch === cambios.payBatch)) continue;
         await window.pagoReembolso(r.id, cambios);
         Object.assign(r, cambios); hubo = true;
