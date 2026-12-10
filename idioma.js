@@ -4,8 +4,9 @@
 // Si una frase no está en el diccionario, se queda en español.
 (function () {
   const CLAVE = "controlGastosIdioma";
-  let idioma = "es";
-  try { idioma = localStorage.getItem(CLAVE) === "en" ? "en" : "es"; } catch (e) {}
+  // En inglés por defecto (la entrada y todo); quien escoja Español lo deja guardado en su navegador
+  let idioma = "en";
+  try { idioma = localStorage.getItem(CLAVE) === "es" ? "es" : "en"; } catch (e) {}
   window.idiomaActual = () => idioma;
 
   // ---------- Diccionario (frase completa) ----------

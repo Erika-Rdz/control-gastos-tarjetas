@@ -1,12 +1,12 @@
 {
-  "name": "Control de Gastos y Tarjetas — Peninsula Steel",
+  "name": "Expense & Card Control — Peninsula Steel",
   "short_name": "Gastos PS",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "background_color": "#F3F6F5",
   "theme_color": "#1D3B45",
-  "lang": "es",
+  "lang": "en",
   "icons": [
     {
       "src": "icono-192.png",
