@@ -397,7 +397,7 @@
     } catch (e) { console.warn("No se pudo mandar el aviso del reembolso:", e); }
   }
   // Aviso a Steelie (Peninsula) cuando el reembolso queda listo para Cuentas por Pagar
-  async function avisarPeninsula(r, autorizo) {
+  async function avisarPeninsula(r, autorizo, esperaJefe) {
     try {
       const sj = session() || {};
       const url = sj.avisoUrl || (() => { try { const c = JSON.parse(localStorage.getItem("peninsulaConexion") || "null"); return c && c.url; } catch (e) { return ""; } })();
@@ -405,7 +405,7 @@
       const token = await window.firebaseAuth.currentUser.getIdToken(false);
       await fetch(String(url).replace(/\/+$/, "") + "/api/reembolsos-alerta", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
         body: JSON.stringify({ reembolsoId: r.id, empleado: r.beneficiary || r.ownerName || r.ownerEmail || "", nombre: r.name || "", total: total(r),
-          capturo: r.beneficiary ? (r.ownerName || r.ownerEmail || "") : "", autorizo: autorizo || "" }) });
+          capturo: r.beneficiary ? (r.ownerName || r.ownerEmail || "") : "", autorizo: autorizo || "", esperaJefe: esperaJefe || "" }) });
     } catch (e) { console.warn("No se pudo avisar a Peninsula:", e); }
   }
   window.reembolsoFirmar = async function () {
@@ -441,7 +441,8 @@
         await cargarUsuario();
         const sj = session() || {};
         avisarJefesReembolso(firmado, sj);
-        if (!sj.jefeEmail) avisarPeninsula(firmado, "");
+        // Steelie avisa desde que el empleado lo envía (aunque falte que su jefe lo autorice)
+        avisarPeninsula(firmado, "", sj.jefeEmail ? (sj.jefeNombre || sj.jefeEmail) : "");
         alert("Tu reembolso \"" + (datos.name || "") + "\" quedó firmado y enviado " + (sj.jefeEmail ? "a " + (sj.jefeNombre || "tu jefe") + " para su autorización. Cuando lo autorice, pasará a Cuentas por Pagar." : "a Cuentas por Pagar."));
       } catch (e) { console.error(e); mostrar("No se pudo enviar. " + (e.code || e.message || "")); boton.disabled = false; }
     };
