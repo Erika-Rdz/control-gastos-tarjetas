@@ -110,7 +110,9 @@ function accesosDeseados() {
   });
   // Personas autorizadas para enviar reembolsos (Configuración → Reembolsos)
   const reemb = new Set((s.reimbursers || []).map(norm));
-  m.forEach((a, email) => { a.canReimburse = reemb.has(email); });
+  // Quienes pueden pedir reembolsos a nombre de empleados de planta (ej. Sheila: botas de seguridad)
+  const otros = new Set((s.reimbursersOthers || []).map(norm));
+  m.forEach((a, email) => { a.canReimburse = reemb.has(email) || otros.has(email); a.canReimburseOthers = otros.has(email); });
   return m;
 }
 
@@ -483,6 +485,7 @@ window.cargarSesionEmpleado = async function (email) {
     jefeNombre: info.jefeNombre || "",
     autoSplit: Array.isArray(info.autoSplit) ? info.autoSplit : [],
     canReimburse: !!info.canReimburse,
+    canReimburseOthers: !!info.canReimburseOthers,
     avisoReembolso: info.avisoReembolso || "",
     avisoUrl: info.avisoUrl || ""
   };

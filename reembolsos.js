@@ -11,6 +11,10 @@
 
   function session() { try { return JSON.parse(sessionStorage.getItem("controlGastosSession") || "null"); } catch (e) { return null; } }
   const puede = () => !!session()?.canReimburse;
+  const paraOtros = () => !!session()?.canReimburseOthers;
+  // A quién se le reembolsa: el empleado de planta (si lo capturó otra persona) o el dueño
+  const quienCobra = r => (r && r.beneficiary) || (r && (r.ownerName || r.ownerEmail)) || "";
+  const capturo = r => r && r.beneficiary ? " · capturó " + (r.ownerName || r.ownerEmail) : "";
   const esAdmin = () => session()?.role === "Administrador";
   const esJefe = () => session()?.role === "Empleado" && !!session()?.isBoss;
   const CON_JEFE = "Por autorizar jefe";
@@ -72,9 +76,9 @@
     const num = String(r.peninsulaNumero || "").trim();
     return {
       title: "Expense Reimbursement Request" + (num ? " · " + num : ""), fileTitle: (num ? num + " " : "") + "Reimbursement " + (r.name || ""), number: num,
-      employee: r.ownerName || "", email: r.ownerEmail || "", supervisor: r.bossName || "", department: "",
+      employee: r.beneficiary || r.ownerName || "", email: r.beneficiary ? "" : (r.ownerEmail || ""), supervisor: r.bossName || "", department: "",
       bossApprovedName: r.bossApprovedName || "", bossApprovedBy: r.bossApprovedBy || "", bossApprovedAt: r.bossApprovedAt || "",
-      location: fl > tx ? "Florida" : tx > fl ? "Texas" : (fl ? "Florida / Texas" : ""), purpose: (num ? num + " · " : "") + (r.name || "Reimbursement") + (r.requestDate ? " (requested " + r.requestDate + ")" : ""),
+      location: fl > tx ? "Florida" : tx > fl ? "Texas" : (fl ? "Florida / Texas" : ""), purpose: (num ? num + " · " : "") + (r.name || "Reimbursement") + (r.requestDate ? " (requested " + r.requestDate + ")" : "") + (r.beneficiary ? " · submitted by " + (r.ownerName || r.ownerEmail) : ""),
       period: "", from: fechas[0] || "", to: fechas[fechas.length - 1] || "",
       lines: items.map(i => ({ date: i.date, amount: Number(i.amount || 0), place: i.place || "", description: i.concept || "", accountCode: i.accountCode || codigoCuenta(i.account), centers: centrosDe(i), receiptPath: i.receiptPath || "", receiptNA: !i.receiptPath && i.receiptNA ? (i.receiptNAReason || "") : "", note: String(i.note || "").trim() })),
       count: items.length, total: total(r), signedName: r.signedName || "", signedAt: r.signedAt || ""
@@ -219,6 +223,14 @@
   window.reembolsoNuevo = function () {
     const sess = session() || {};
     actual = { id: nuevoId(), ownerName: sess.name || "", name: "", requestDate: hoyUs(), status: "Borrador", createdAt: new Date().toISOString(), items: [lineaNueva()] };
+    pintarUsuario();
+  };
+  // Reembolso a nombre de otro empleado (planta): se pide a quién se le reembolsa
+  window.reembolsoParaEmpleado = function () {
+    const nombre = (prompt("¿A quién se le reembolsa? (nombre completo del empleado de planta)") || "").trim();
+    if (!nombre) return;
+    const sess = session() || {};
+    actual = { id: nuevoId(), ownerName: sess.name || "", beneficiary: nombre, name: "", requestDate: hoyUs(), status: "Borrador", createdAt: new Date().toISOString(), items: [lineaNueva()] };
     pintarUsuario();
   };
   window.reembolsoAbrir = id => { actual = lista.find(r => r.id === id) || null; pintarUsuario(); };
@@ -447,8 +459,9 @@
     if (!actual) {
       const filas = [...lista].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
       box.innerHTML = `<button class="primary" style="width:auto;display:inline-block" onclick="reembolsoNuevo()">+ Nuevo reembolso</button>`
+        + (paraOtros() ? ` <button class="primary" style="width:auto;display:inline-block;background:#2F7A68" onclick="reembolsoParaEmpleado()">👷 Reembolso para un empleado de planta</button>` : "")
         + (filas.length ? `<div style="overflow-x:auto"><table style="margin-top:14px"><thead><tr><th>Reembolso</th><th>Fecha de solicitud</th><th style="text-align:right">Gastos</th><th style="text-align:right">Total USD</th><th>Firmado</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>`
-          + filas.map(r => `<tr><td><b>${esc(r.name || "Sin nombre")}</b>${numeroRem(r)}</td><td>${esc(r.requestDate || fechaHora(r.createdAt))}</td><td style="text-align:right">${(r.items || []).length}</td><td style="text-align:right">${dinero(total(r))}</td>`
+          + filas.map(r => `<tr><td><b>${esc(r.name || "Sin nombre")}</b>${r.beneficiary ? `<br><small style="color:#2F7A68">👷 Para: ${esc(r.beneficiary)}</small>` : ""}${numeroRem(r)}</td><td>${esc(r.requestDate || fechaHora(r.createdAt))}</td><td style="text-align:right">${(r.items || []).length}</td><td style="text-align:right">${dinero(total(r))}</td>`
             + `<td>${esc(r.signedName || "")}<br><small>${fechaHora(r.signedAt)}</small></td><td>${etiqueta(r.status, r)}${estadoPago(r)}${r.status === "Devuelto" && r.reviewComment ? "<br><small>" + esc(r.reviewComment) + "</small>" : ""}</td>`
             + `<td style="white-space:nowrap">${editable(r) ? `<button class="split-btn" onclick="reembolsoAbrir('${q(r.id)}')">✏️ Abrir</button> ` : `<button class="split-btn" onclick="reembolsoAbrir('${q(r.id)}')">👁️ Ver</button> `}`
             + `<button class="split-btn" onclick="reembolsoDescargar('${q(r.id)}','pdf')">⬇️ PDF</button>`
@@ -465,6 +478,7 @@
     box.innerHTML = `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="split-btn" onclick="reembolsoCerrar()">← Mis reembolsos</button>`
       + `<span>${etiqueta(actual.status, actual)}${estadoPago(actual)}</span>${actual.status === "Devuelto" && actual.reviewComment ? `<span style="color:#A13A3A">Motivo: ${esc(actual.reviewComment)}</span>` : ""}</div>`
       + `<div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-end;margin-top:14px">`
+      + (actual.beneficiary !== undefined && actual.beneficiary !== "" ? `<label style="flex:1 1 220px"><b>👷 Se le reembolsa a</b><br><input ${dis} value="${esc(actual.beneficiary)}" onchange="reembolsoEncabezado('beneficiary',this.value)" style="width:100%;box-sizing:border-box"></label>` : "")
       + `<label style="flex:1 1 280px"><b>Nombre del reembolso</b><br><input ${dis} value="${esc(actual.name || "")}" placeholder="Ej. Viaje a Monterrey, comida con cliente..." onchange="reembolsoEncabezado('name',this.value)" style="width:100%;box-sizing:border-box"></label>`
       + `<label><b>Fecha de solicitud</b><br><input type="date" ${dis} value="${usAIso(actual.requestDate)}" onchange="reembolsoEncabezado('requestDate',this.value)" style="width:160px"></label>`
       + `<div><b>Monto total</b><br><span style="font-size:20px">USD <span id="reembolsoTotalArriba">${dinero(total(actual))}</span></span></div></div>`
@@ -547,7 +561,7 @@
       const campo = (cid, etq, val, tipo, pista) => `<label style="display:block;margin:8px 0"><b>${etq}</b>${pista ? `<br><small style="color:#5F6E70">${pista}</small>` : ""}<br><input id="${cid}" type="${tipo || "text"}" value="${esc(val)}" style="width:100%;box-sizing:border-box;padding:8px"></label>`;
       const hoy = new Date(); hoy.setDate(hoy.getDate() + 7);
       f.innerHTML = `<div style="background:#fff;border-radius:14px;padding:20px;max-width:460px;width:100%;box-shadow:0 10px 30px rgba(0,0,0,.3)">`
-        + `<h3 style="margin:0 0 4px">📤 Enviar a Peninsula para pago</h3><p style="margin:0 0 6px;color:#5F6E70;font-size:14px">${esc(r.ownerName || r.ownerEmail)} · ${esc(r.name || "")} · USD ${dinero(total(r))}</p>`
+        + `<h3 style="margin:0 0 4px">📤 Enviar a Peninsula para pago</h3><p style="margin:0 0 6px;color:#5F6E70;font-size:14px">${esc(quienCobra(r))}${esc(capturo(r))} · ${esc(r.name || "")} · USD ${dinero(total(r))}</p>`
         + campo("psVendor", "Número de vendor en SAP", (emp && emp.vendorNum) || recordado[r.ownerEmail] || "", "text", "El del empleado como proveedor. Debe coincidir con el del lote de pago.")
         + campo("psNumero", "Número de reembolso / Reference", numSug, "text", "Consecutivo sugerido. Usa el mismo número cuando lo contabilices en SAP, para que se ligue solo al lote.")
         + campo("psVence", "Vencimiento", hoy.toISOString().slice(0, 10), "date")
@@ -575,7 +589,7 @@
       if (b64.length > 4300000) throw new Error("El PDF pesa demasiado para enviarlo (" + (bytes.length / 1048576).toFixed(1) + " MB; el máximo es 3 MB). Descárgalo y súbelo a mano en Peninsula.");
       aviso("Enviando a Peninsula...");
       const j = await llamarPs(c, "", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
-        id: r.id, empleado: r.ownerName || r.ownerEmail, correo: r.ownerEmail, nombre: r.name || "", fechaSolicitud: usAIsoFecha(r.requestDate),
+        id: r.id, empleado: quienCobra(r), correo: r.ownerEmail, nombre: (r.name || "") + capturo(r), fechaSolicitud: usAIsoFecha(r.requestDate),
         total: total(r), numero: datos.numero, proveedorNum: datos.vendor, vencimiento: datos.vence, pdf: b64 }) });
       await window.pagoReembolso(r.id, { peninsulaId: j.facturaId, peninsulaNumero: datos.numero, payStatus: "Enviado", sentToPayAt: new Date().toISOString(), peninsulaUrl: c.url });
       aviso("");
@@ -643,7 +657,7 @@
       + `<p>Gastos pagados por los usuarios que solicitan reembolso. Los de empleados con jefe asignado llegan aquí para revisión cuando el jefe los autoriza.</p>`
       + `<button class="split-btn" onclick="reembolsosActualizar()">🔄 Actualizar</button>`
       + (filas.length ? `<div style="overflow-x:auto"><table style="margin-top:10px"><thead><tr><th>Solicitante</th><th>Reembolso</th><th>Fecha de solicitud</th><th style="text-align:right">Gastos</th><th style="text-align:right">Total USD</th><th>Firmado</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>`
-        + filas.map(r => `<tr><td>${esc(r.ownerName || r.ownerEmail)}</td><td><b>${esc(r.name || "Sin nombre")}</b>${numeroRem(r)}</td><td>${esc(r.requestDate || "")}</td><td style="text-align:right">${(r.items || []).length}</td><td style="text-align:right">${dinero(total(r))}</td>`
+        + filas.map(r => `<tr><td>${esc(quienCobra(r))}${r.beneficiary ? `<br><small style="color:#5F6E70">capturó ${esc(r.ownerName || r.ownerEmail)}</small>` : ""}</td><td><b>${esc(r.name || "Sin nombre")}</b>${numeroRem(r)}</td><td>${esc(r.requestDate || "")}</td><td style="text-align:right">${(r.items || []).length}</td><td style="text-align:right">${dinero(total(r))}</td>`
           + `<td>${esc(r.signedName || "")}<br><small>${fechaHora(r.signedAt)}</small></td><td>${etiqueta(r.status, r)}${estadoPago(r)}${r.bossApprovedName ? `<br><small style="color:#2F7A68">✔ Autorizó ${esc(r.bossApprovedName)} · ${fechaHora(r.bossApprovedAt)}</small>` : ""}${r.reviewComment ? "<br><small>" + (r.reviewedByName ? esc(r.reviewedByName) + ": " : "") + esc(r.reviewComment) + "</small>" : ""}</td>`
           + `<td style="white-space:nowrap"><button class="split-btn" onclick="reembolsoAdmin('${q(r.id)}','pdf')">⬇️ PDF</button> <button class="split-btn" onclick="reembolsoAdmin('${q(r.id)}','xlsx')">⬇️ Excel</button>`
           + (r.status === "Enviado" ? ` <button class="split-btn" onclick="reembolsoRevisar('${q(r.id)}','Aceptado')">✅ Aceptar</button> <button class="split-btn" onclick="reembolsoRevisar('${q(r.id)}','Devuelto')">↩️ Devolver</button>` : "")
@@ -697,12 +711,12 @@
       + `<p>Reembolsos firmados por tu equipo. Revisa el PDF (incluye los comprobantes) y autorízalo para que pase a Cuentas por Pagar, o devuélvelo con un comentario.</p>`
       + `<button class="split-btn" onclick="reembolsosJefeActualizar()">🔄 Actualizar</button>`
       + (pend.length ? `<div style="overflow-x:auto"><table style="margin-top:10px"><thead><tr><th>Empleado</th><th>Reembolso</th><th>Fecha de solicitud</th><th style="text-align:right">Gastos</th><th style="text-align:right">Total USD</th><th>Firmado</th><th>Acciones</th></tr></thead><tbody>`
-        + pend.map(r => `<tr><td>${esc(r.ownerName || r.ownerEmail)}</td><td><b>${esc(r.name || "Sin nombre")}</b></td><td>${esc(r.requestDate || "")}</td><td style="text-align:right">${(r.items || []).length}</td><td style="text-align:right">${dinero(total(r))}</td>`
+        + pend.map(r => `<tr><td>${esc(quienCobra(r))}${r.beneficiary ? `<br><small style="color:#5F6E70">capturó ${esc(r.ownerName || r.ownerEmail)}</small>` : ""}</td><td><b>${esc(r.name || "Sin nombre")}</b></td><td>${esc(r.requestDate || "")}</td><td style="text-align:right">${(r.items || []).length}</td><td style="text-align:right">${dinero(total(r))}</td>`
           + `<td>${esc(r.signedName || "")}<br><small>${fechaHora(r.signedAt)}</small></td>`
           + `<td style="white-space:nowrap">${desc(r)} <button class="primary" style="display:inline-block;width:auto" onclick="reembolsoJefeDecidir('${q(r.id)}',true)">✅ Autorizar</button> <button class="split-btn" onclick="reembolsoJefeDecidir('${q(r.id)}',false)">↩️ Devolver</button></td></tr>`).join("")
         + `</tbody></table></div>` : `<p style="margin-top:10px"><b>No tienes reembolsos pendientes de autorizar.</b></p>`)
       + (hist.length ? `<h4 style="margin-top:20px">Historial</h4><div style="overflow-x:auto"><table><thead><tr><th>Empleado</th><th>Reembolso</th><th style="text-align:right">Total USD</th><th>Estado</th><th>Descargar</th></tr></thead><tbody>`
-        + hist.map(r => `<tr><td>${esc(r.ownerName || r.ownerEmail)}</td><td>${esc(r.name || "Sin nombre")}</td><td style="text-align:right">${dinero(total(r))}</td><td>${estado(r)}</td><td style="white-space:nowrap">${desc(r)}</td></tr>`).join("")
+        + hist.map(r => `<tr><td>${esc(quienCobra(r))}</td><td>${esc(r.name || "Sin nombre")}</td><td style="text-align:right">${dinero(total(r))}</td><td>${estado(r)}</td><td style="white-space:nowrap">${desc(r)}</td></tr>`).join("")
         + `</tbody></table></div>` : "")
       + `<div id="reembolsoJefeAviso" style="margin-top:8px;color:#5F6E70"></div>`;
   }
@@ -723,6 +737,11 @@
   };
 
   // Configuración: quién puede enviar reembolsos
+  window.reembolsoPermisoOtros = function (email, activo) {
+    const l = new Set((s.reimbursersOthers || []).map(norm));
+    if (activo) l.add(norm(email)); else l.delete(norm(email));
+    s.reimbursersOthers = [...l]; save(); render();
+  };
   window.reembolsoPermiso = function (email, activo) {
     const lista2 = new Set((s.reimbursers || []).map(norm));
     if (activo) lista2.add(norm(email)); else lista2.delete(norm(email));
@@ -741,11 +760,11 @@
     (s.bosses || []).forEach(b => { if (b.email) personas.push({ nombre: b.name, email: norm(b.email), tipo: "Jefe" }); });
     (s.userAccess || []).forEach(a => { if (a.email && a.enabled !== false && !personas.some(p => p.email === norm(a.email))) personas.push({ nombre: a.employee, email: norm(a.email), tipo: "Empleado" }); });
     (s.employees || []).forEach(e => { if (e.email && !personas.some(p => p.email === norm(e.email))) personas.push({ nombre: e.name, email: norm(e.email), tipo: "Empleado" }); });
-    const activos = new Set((s.reimbursers || []).map(norm));
+    const activos = new Set((s.reimbursers || []).map(norm)), otros = new Set((s.reimbursersOthers || []).map(norm));
     box.innerHTML = `<h3>💵 Reembolsos</h3><p>Marca a las personas que pueden capturar y enviarte reembolsos de gastos pagados por ellas. Solo ellas verán la opción en su menú.</p>`
-      + `<table><thead><tr><th>Persona</th><th>Correo</th><th>Tipo</th><th>Puede enviar reembolsos</th></tr></thead><tbody>`
-      + (personas.map(p => `<tr><td>${esc(p.nombre)}</td><td>${esc(p.email)}</td><td>${p.tipo}</td><td><input type="checkbox" style="width:auto" ${activos.has(p.email) ? "checked" : ""} onchange="reembolsoPermiso('${q(p.email)}',this.checked)"></td></tr>`).join("")
-        || '<tr><td colspan="4">Primero configura usuarios con correo de acceso.</td></tr>')
+      + `<table><thead><tr><th>Persona</th><th>Correo</th><th>Tipo</th><th>Puede enviar reembolsos</th><th>Para empleados de planta 👷</th></tr></thead><tbody>`
+      + (personas.map(p => `<tr><td>${esc(p.nombre)}</td><td>${esc(p.email)}</td><td>${p.tipo}</td><td><input type="checkbox" style="width:auto" ${activos.has(p.email) ? "checked" : ""} onchange="reembolsoPermiso('${q(p.email)}',this.checked)"></td><td><input type="checkbox" style="width:auto" ${otros.has(p.email) ? "checked" : ""} title="Puede capturar reembolsos a nombre de otro empleado (ej. botas de seguridad)" onchange="reembolsoPermisoOtros('${q(p.email)}',this.checked)"></td></tr>`).join("")
+        || '<tr><td colspan="5">Primero configura usuarios con correo de acceso.</td></tr>')
       + `</tbody></table>`;
   }
 
