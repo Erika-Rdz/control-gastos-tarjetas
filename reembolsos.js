@@ -199,6 +199,7 @@
     try { lista = window.misReembolsos ? await window.misReembolsos() : []; } catch (e) { console.error(e); lista = []; }
     if (actual) actual = lista.find(r => r.id === actual.id) || actual;
     pintarUsuario();
+    estadoEnVivo();
   }
   async function guardarAhora() {
     if (!actual || !editable(actual)) return;
@@ -576,13 +577,31 @@
       const j = await llamarPs(c, "", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
         id: r.id, empleado: r.ownerName || r.ownerEmail, correo: r.ownerEmail, nombre: r.name || "", fechaSolicitud: usAIsoFecha(r.requestDate),
         total: total(r), numero: datos.numero, proveedorNum: datos.vendor, vencimiento: datos.vence, pdf: b64 }) });
-      await window.pagoReembolso(r.id, { peninsulaId: j.facturaId, peninsulaNumero: datos.numero, payStatus: "Enviado", sentToPayAt: new Date().toISOString() });
+      await window.pagoReembolso(r.id, { peninsulaId: j.facturaId, peninsulaNumero: datos.numero, payStatus: "Enviado", sentToPayAt: new Date().toISOString(), peninsulaUrl: c.url });
       aviso("");
       alert("Listo. El reembolso llegó a Peninsula como factura autorizada" + (j.repetido ? " (ya estaba enviado antes)" : "") + ".\n\nCuando lo agregues a un lote de pago, " + (r.ownerName || "el empleado") + " verá la fecha programada en su pantalla.");
       await cargarAdmin();
     } catch (e) { console.error(e); aviso(""); alert("No se pudo enviar a Peninsula. " + (e.message || "")); }
   };
 
+  const cambiosDe = e => e.estado === "pagada" ? { payStatus: "Pagado", paidDate: e.fechaPago || e.fechaLote || "", payBatch: e.lote, payDate: e.fechaLote, status: "Pagado" }
+    : e.estado === "programada" ? { payStatus: "Programado", payBatch: e.lote, payDate: e.fechaLote }
+    : e.estado === "nomina" ? { payStatus: "Nómina", payBatch: "Nómina", payDate: "" } : null;
+  // El empleado ve el estado al momento: pregunta a Peninsula por SU reembolso (solo lectura, sin clave)
+  async function estadoEnVivo() {
+    const pend = lista.filter(r => r.peninsulaUrl && r.peninsulaId && r.payStatus !== "Pagado");
+    if (!pend.length) return;
+    let hubo = false;
+    await Promise.all(pend.map(async r => {
+      try {
+        const resp = await fetch(r.peninsulaUrl.replace(/\/+$/, "") + "/api/reembolso-estado/" + encodeURIComponent(r.id));
+        if (!resp.ok) return;
+        const c = cambiosDe(await resp.json());
+        if (c && (r.payStatus !== c.payStatus || r.payDate !== c.payDate || r.payBatch !== c.payBatch)) { Object.assign(r, c); hubo = true; }
+      } catch (e) { /* sin conexión: se queda lo guardado */ }
+    }));
+    if (hubo) pintarUsuario();
+  }
   // Trae de Peninsula si los reembolsos enviados ya están en un lote (fecha) o pagados, y lo guarda para el empleado.
   let sincronizando = false;
   async function sincronizarPagos() {
@@ -596,10 +615,10 @@
       let hubo = false;
       for (const r of enviados) {
         const e = estado[r.peninsulaId]; if (!e) continue;
-        const cambios = e.estado === "pagada" ? { payStatus: "Pagado", paidDate: e.fechaPago || e.fechaLote || "", payBatch: e.lote, payDate: e.fechaLote, status: "Pagado" }
-          : e.estado === "programada" ? { payStatus: "Programado", payBatch: e.lote, payDate: e.fechaLote }
-          : e.estado === "nomina" ? { payStatus: "Nómina", payBatch: "Nómina", payDate: "" } : null;
-        if (!cambios || (r.payStatus === cambios.payStatus && r.payDate === cambios.payDate && r.payBatch === cambios.payBatch)) continue;
+        let cambios = cambiosDe(e);
+        // Se guarda la dirección de Peninsula en el reembolso para que el empleado consulte su estado al momento
+        if (r.peninsulaUrl !== c.url) cambios = Object.assign({}, cambios || {}, { peninsulaUrl: c.url });
+        if (!cambios || (!cambios.peninsulaUrl && r.payStatus === cambios.payStatus && r.payDate === cambios.payDate && r.payBatch === cambios.payBatch)) continue;
         await window.pagoReembolso(r.id, cambios);
         Object.assign(r, cambios); hubo = true;
         const actualR = recibidos.find(x => x.id === r.id); if (actualR) Object.assign(actualR, cambios);
