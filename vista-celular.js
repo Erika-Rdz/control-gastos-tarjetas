@@ -356,8 +356,8 @@
   // En Android/Chrome el navegador ofrece instalarla con un clic; en iPhone se hace desde Compartir › Agregar a pantalla de inicio.
   // El administrador tiene un botón 📲 por empleado con el link, un código QR y el mensaje listo para mandárselo.
   let avisoInstalar = null;
-  window.addEventListener("beforeinstallprompt", e => { avisoInstalar = e; }); // sin preventDefault: en Android Chrome muestra solo su aviso "Agregar a la pantalla principal"
-  window.addEventListener("appinstalled", () => { avisoInstalar = null; document.querySelectorAll(".vc-instalar-card").forEach(x => x.remove()); });
+  window.addEventListener("beforeinstallprompt", e => { avisoInstalar = e; const b = document.getElementById("btnInstalarApp"); if (b) b.hidden = false; }); // sin preventDefault: en Android Chrome muestra solo su aviso "Agregar a la pantalla principal"
+  window.addEventListener("appinstalled", () => { avisoInstalar = null; const b = document.getElementById("btnInstalarApp"); if (b) b.hidden = true; document.querySelectorAll(".vc-instalar-card").forEach(x => x.remove()); });
   const instalada = () => (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || window.navigator.standalone === true;
   const esIphone = () => /iphone|ipad|ipod/i.test(navigator.userAgent);
   const LINK_APP = location.origin + location.pathname.replace(/index\.html$/, "");
