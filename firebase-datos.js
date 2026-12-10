@@ -100,13 +100,13 @@ function accesosDeseados() {
       jefeEmail, jefeNombre: jefeEmail ? jefe.name : "", autoSplit: divisionDe(e),
       // Correos que reciben un aviso (solo informativo, en inglés) cuando el empleado envía un reembolso
       avisoReembolso: String(e.avisoReembolso || "").split(/[,;\s]+/).map(norm).filter(x => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x)).join(", "),
-      avisoUrl: e.avisoReembolso ? avisoUrl : "" });
+      avisoUrl });
   });
   (s.bosses || []).forEach(b => {
     const email = norm(b.email);
     if (!email || b.enabled === false) return;
     if (m.has(email)) Object.assign(m.get(email), { isBoss: true, bossName: b.name });
-    else m.set(email, { email, employee: "", role: "Jefe", isBoss: true, bossName: b.name, enabled: true });
+    else m.set(email, { email, employee: "", role: "Jefe", isBoss: true, bossName: b.name, enabled: true, avisoUrl });
   });
   // Personas autorizadas para enviar reembolsos (Configuración → Reembolsos)
   const reemb = new Set((s.reimbursers || []).map(norm));
