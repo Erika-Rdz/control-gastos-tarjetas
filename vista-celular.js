@@ -63,6 +63,12 @@
   .vc-crop-area{overflow:hidden}
   .vc-crop-botones{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
   .vc-crop-ok{background:#2F7A68;color:#fff;border-color:#2F7A68;font-weight:600}
+.vc-app-caja{max-width:560px;overflow:auto}
+  .vc-pasos{display:flex;gap:16px;flex-wrap:wrap;text-align:left;font-size:14px}.vc-pasos>div{flex:1 1 200px}.vc-pasos ol{margin:4px 0 0 18px;padding:0}
+  .vc-nota{font-size:13px;color:#5F6E70;text-align:left;margin:4px 0 0}.vc-link{font-size:12px;word-break:break-all;color:#1D3B45;margin:0}
+  .vc-qr{display:flex;justify-content:center;min-height:120px}a.vc-btn{text-decoration:none;display:inline-flex;align-items:center}.vc-msg{width:100%;font:inherit;font-size:13px;border:1px solid #D6DEDD;border-radius:8px;padding:8px}
+  .vc-instalar-card{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-left:4px solid #2F7A68}
+  .vc-app-btn{margin-left:6px;border:1px solid #2F7A68;color:#2F7A68;background:#fff;border-radius:6px;padding:4px 8px;cursor:pointer;font-size:13px}
   #vcAviso{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1D3B45;color:#fff;padding:12px 18px;border-radius:10px;z-index:9999;font-size:15px;display:none;box-shadow:0 6px 20px rgba(0,0,0,.25)}
   `;
   document.head.appendChild(css);
@@ -345,4 +351,74 @@
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => { navigator.serviceWorker.register("sw.js").catch(e => console.warn("App:", e)); });
   }
+
+  // ---------- "Instala la app en tu celular" ----------
+  // En Android/Chrome el navegador ofrece instalarla con un clic; en iPhone se hace desde Compartir › Agregar a pantalla de inicio.
+  // El administrador tiene un botón 📲 por empleado con el link, un código QR y el mensaje listo para mandárselo.
+  let avisoInstalar = null;
+  window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); avisoInstalar = e; });
+  window.addEventListener("appinstalled", () => { avisoInstalar = null; document.querySelectorAll(".vc-instalar-card").forEach(x => x.remove()); });
+  const instalada = () => (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || window.navigator.standalone === true;
+  const esIphone = () => /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const LINK_APP = location.origin + location.pathname.replace(/index\.html$/, "");
+  const escH = v => String(v == null ? "" : v).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  function pasosHtml() {
+    return '<div class="vc-pasos"><div><b>📱 iPhone</b> (Safari)<ol><li>Abre el link en <b>Safari</b>.</li><li>Toca <b>Compartir</b> <span class="vc-ico">⬆️</span> (abajo).</li><li>Toca <b>"Agregar a pantalla de inicio"</b> y luego <b>Agregar</b>.</li></ol></div>'
+      + '<div><b>🤖 Android</b> (Chrome)<ol><li>Abre el link en <b>Chrome</b>.</li><li>Toca el menú <b>⋮</b> (arriba a la derecha).</li><li>Toca <b>"Instalar app"</b> o <b>"Agregar a la pantalla principal"</b>.</li></ol></div></div>'
+      + '<p class="vc-nota">Queda un ícono <b>"Gastos PS"</b> en tu celular; entras con tu mismo correo y contraseña. Desde ahí puedes tomar foto a tus recibos.</p>';
+  }
+  function ventana(html) {
+    const capa = document.createElement("div"); capa.className = "vc-crop";
+    capa.innerHTML = '<div class="vc-crop-caja vc-app-caja">' + html + '<div class="vc-crop-botones"><button type="button" class="vc-btn" data-cerrar>Cerrar</button></div></div>';
+    capa.addEventListener("click", e => { if (e.target === capa || e.target.hasAttribute("data-cerrar")) capa.remove(); });
+    document.body.appendChild(capa); return capa;
+  }
+  // Código QR con qrcode.js (incluido en la app, no depende de internet)
+  function qrEn(el, texto) {
+    const pintar = () => { try { const q = window.qrcode(0, "M"); q.addData(texto); q.make(); el.innerHTML = q.createSvgTag({ cellSize: 5, margin: 2, scalable: false }); } catch (e) { el.textContent = ""; } };
+    if (window.qrcode) return pintar();
+    const sc = document.createElement("script"); sc.src = "qrcode.js?v=1"; sc.onload = pintar; document.head.appendChild(sc);
+  }
+  window.instalarApp = async function () {
+    if (instalada()) return alert("La app ya está instalada en este dispositivo.");
+    if (avisoInstalar) { avisoInstalar.prompt(); try { await avisoInstalar.userChoice; } catch (e) {} avisoInstalar = null; return; }
+    const capa = ventana('<p class="vc-crop-titulo">📲 Instala la app en tu celular</p>'
+      + (esMovil() ? (esIphone() ? '<p class="vc-crop-ayuda">En iPhone se instala desde Safari:</p>' : '') : '<p class="vc-crop-ayuda">Escanea este código con la cámara de tu celular para abrir la app, y luego sigue los pasos:</p><div class="vc-qr"></div><p class="vc-link">' + escH(LINK_APP) + '</p>')
+      + pasosHtml());
+    const q = capa.querySelector(".vc-qr"); if (q) qrEn(q, LINK_APP);
+  };
+  // Administrador: link, QR y mensaje para un empleado
+  window.appParaEmpleado = function (nombre, correo) {
+    const msg = "Hola " + (nombre || "") + ", instala la app de Control de Gastos en tu celular para subir tus recibos con foto:\n" + LINK_APP
+      + "\n\niPhone: ábrelo en Safari › Compartir ⬆️ › \"Agregar a pantalla de inicio\".\nAndroid: ábrelo en Chrome › menú ⋮ › \"Instalar app\".\nEntras con tu correo" + (correo ? " (" + correo + ")" : "") + " y tu contraseña.";
+    const capa = ventana('<p class="vc-crop-titulo">📲 App en el celular · ' + escH(nombre || "") + '</p><p class="vc-crop-ayuda">Mándale este mensaje, o que escanee el código con su celular:</p><div class="vc-qr"></div>'
+      + '<textarea class="vc-msg" rows="7" readonly>' + escH(msg) + '</textarea>'
+      + '<div class="vc-crop-botones"><button type="button" class="vc-btn vc-crop-ok" data-copiar>📋 Copiar mensaje</button>'
+      + (correo ? '<a class="vc-btn" href="mailto:' + encodeURIComponent(correo) + '?subject=' + encodeURIComponent("App de Control de Gastos para tu celular") + '&body=' + encodeURIComponent(msg) + '">✉️ Enviar por correo</a>' : '') + '</div>' + pasosHtml());
+    qrEn(capa.querySelector(".vc-qr"), LINK_APP);
+    capa.querySelector("[data-copiar]").addEventListener("click", async e => {
+      try { await navigator.clipboard.writeText(msg); } catch (er) { const t = capa.querySelector(".vc-msg"); t.select(); document.execCommand("copy"); }
+      e.target.textContent = "✓ Copiado";
+    });
+  };
+  function tarjetaInstalar() {
+    if (instalada()) return;
+    const casa = document.getElementById("employeeHome");
+    if (!casa || casa.querySelector(".vc-instalar-card")) return;
+    const c = document.createElement("div"); c.className = "box vc-instalar-card";
+    c.innerHTML = '<div><b>📲 Lleva la app en tu celular</b><br><span>Instálala y toma foto a tus recibos en cuanto pagues.</span></div><button type="button" class="primary" onclick="instalarApp()">Instalar app</button>';
+    const cards = casa.querySelector(".cards"); casa.insertBefore(c, cards ? cards.nextSibling : null);
+  }
+  function botonesAppEmpleados() {
+    const tb = document.getElementById("employees"); if (!tb) return;
+    tb.querySelectorAll("tr").forEach(tr => {
+      const tds = tr.querySelectorAll("td"); if (tds.length < 3 || tr.querySelector(".vc-app-btn")) return;
+      const nombre = (tds[0].querySelector("input") ? tds[0].querySelector("input").value : tds[0].textContent).trim();
+      const correo = (tds[1].querySelector("input") ? tds[1].querySelector("input").value : tds[1].textContent).trim();
+      const b = document.createElement("button"); b.type = "button"; b.className = "vc-app-btn"; b.textContent = "📲 App"; b.title = "Link, código QR y mensaje para que instale la app en su celular";
+      b.addEventListener("click", () => window.appParaEmpleado(nombre, correo));
+      tds[tds.length - 1].appendChild(b);
+    });
+  }
+  setInterval(() => { try { tarjetaInstalar(); botonesAppEmpleados(); } catch (e) { console.error(e); } }, 1000);
 })();
