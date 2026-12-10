@@ -67,7 +67,7 @@
   .vc-pasos{display:flex;gap:16px;flex-wrap:wrap;text-align:left;font-size:14px}.vc-pasos>div{flex:1 1 200px}.vc-pasos ol{margin:4px 0 0 18px;padding:0}
   .vc-nota{font-size:13px;color:#5F6E70;text-align:left;margin:4px 0 0}.vc-link{font-size:12px;word-break:break-all;color:#1D3B45;margin:0}
   .vc-qr{display:flex;justify-content:center;min-height:120px}a.vc-btn{text-decoration:none;display:inline-flex;align-items:center}.vc-msg{width:100%;font:inherit;font-size:13px;border:1px solid #D6DEDD;border-radius:8px;padding:8px}
-  .vc-instalar-card{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-left:4px solid #2F7A68}
+  .vc-instalar-card{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-left:4px solid #2F7A68}.vc-nota-inline{color:#5F6E70;font-size:13px}.vc-ico-instalar{display:inline-block;border:1px solid #9AA8AA;border-radius:4px;padding:0 4px;font-size:12px}
   .vc-app-btn{margin-left:6px;border:1px solid #2F7A68;color:#2F7A68;background:#fff;border-radius:6px;padding:4px 8px;cursor:pointer;font-size:13px}
   #vcAviso{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1D3B45;color:#fff;padding:12px 18px;border-radius:10px;z-index:9999;font-size:15px;display:none;box-shadow:0 6px 20px rgba(0,0,0,.25)}
   `;
@@ -406,7 +406,13 @@
     const casa = document.getElementById("employeeHome");
     if (!casa || casa.querySelector(".vc-instalar-card")) return;
     const c = document.createElement("div"); c.className = "box vc-instalar-card";
-    c.innerHTML = '<div><b>📲 Lleva la app en tu celular</b><br><span>Instálala y toma foto a tus recibos en cuanto pagues.</span></div><button type="button" class="primary" onclick="instalarApp()">Instalar app</button>';
+    // Solo instrucciones según el aparato (el botón de instalar lo pone el navegador arriba)
+    const pasos = esIphone()
+      ? 'En <b>Safari</b>: toca <b>Compartir</b> ⬆️ (abajo) › <b>"Agregar a pantalla de inicio"</b> › <b>Agregar</b>.'
+      : esMovil()
+        ? 'En <b>Chrome</b>: toca <b>"Instalar"</b> en el aviso de abajo, o el menú <b>⋮</b> (arriba a la derecha) › <b>"Instalar app"</b>.'
+        : 'Arriba, en la barra de direcciones de Chrome o Edge, da clic en el ícono de <b>instalar</b> <span class="vc-ico-instalar" aria-hidden="true">⤓</span> (a la derecha) › <b>Instalar</b>. También puedes usar el botón <b>📲 Instalar app</b> junto a tu nombre.';
+    c.innerHTML = '<div><b>📲 Instala la app</b> <span class="vc-nota-inline">y toma foto a tus recibos en cuanto pagues</span><br><span>' + pasos + '</span></div>';
     const cards = casa.querySelector(".cards"); casa.insertBefore(c, cards ? cards.nextSibling : null);
   }
   function botonesAppEmpleados() {
