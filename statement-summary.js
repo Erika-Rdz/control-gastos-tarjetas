@@ -3,7 +3,7 @@
 const MONTHS=["Ene","Feb","Mar","Abr","May","Jun","Jul","Ago","Sep","Oct","Nov","Dic"];
 function num(v){const n=Number(String(v??"").replace(/[$,\s()]/g,""));return Number.isFinite(n)?n:0}
 function parseDate(v){const m=String(v||"").match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);return m?{month:Number(m[1]),year:Number(m[3])}:null}
-function expensePeriod(x){return parseDate(x.statementPeriod||x.statementDate||x.postingDate||x.date)}
+function expensePeriod(x){const sp=String(x.statementPeriod||'').match(/^(\d{4})-(\d{2})$/);if(sp)return {month:Number(sp[2]),year:Number(sp[1])};return parseDate(x.statementDate||x.postingDate||x.date)}
 function importedPurchases(year,month){return s.expenses.reduce((t,x)=>{const p=expensePeriod(x);return p&&p.year===year&&p.month===month?t+Number(x.amount||0):t},0)}
 function ensureData(){if(!s.statementSummaries||typeof s.statementSummaries!=="object")s.statementSummaries={}}
 function key(year,month){return year+"-"+String(month).padStart(2,"0")}

@@ -343,10 +343,31 @@ window.cargarDatosAdmin = async function () {
   const accesos = await getDocs(collection(db, "accesos"));
   accesosSincronizados = new Map(accesos.docs.map(d => [d.id, d.data()]));
 
+  asignarPeriodos();
   datosCargados = true;
   escucharGastos();
   await window.guardarEnFirebase(); // actualiza accesos, catálogos y correos de los gastos si cambiaron
 };
+
+// Mes del estado de cuenta (statementPeriod "AAAA-MM") de los gastos que se subieron antes de guardarlo.
+// El estado de cuenta corta unos días después de fin de mes: un cargo del 1 o 2 de diciembre que vino en el archivo
+// de noviembre es de noviembre. Regla: si el mes de la fecha de cargo todavía no tiene cargos después del día 7
+// (ese estado de cuenta no se ha subido), los cargos de sus primeros días son del mes anterior.
+// Se guarda una sola vez; los que se suban después toman el mes al importarse.
+function asignarPeriodos() {
+  const fecha = x => { const m = String(x.postingDate || x.date || "").match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); return m ? { y: +m[3], mo: +m[1], d: +m[2] } : null; };
+  const clave = (y, mo) => y + "-" + String(mo).padStart(2, "0");
+  const sin = (s.expenses || []).filter(x => !/^\d{4}-\d{2}$/.test(String(x.statementPeriod || "")));
+  if (!sin.length) return;
+  const llenos = new Set();
+  (s.expenses || []).forEach(x => { const f = fecha(x); if (f && f.d > 7) llenos.add(clave(f.y, f.mo)); });
+  sin.forEach(x => {
+    const f = fecha(x); if (!f) return;
+    let k = clave(f.y, f.mo);
+    if (f.d <= 7 && !llenos.has(k)) k = f.mo === 1 ? clave(f.y - 1, 12) : clave(f.y, f.mo - 1);
+    x.statementPeriod = k;
+  });
+}
 
 async function guardarTodo() {
   const u = auth.currentUser;
