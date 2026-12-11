@@ -59,6 +59,7 @@
     "No hay gastos de tarjeta clasificados para este filtro.": "No classified card expenses for this filter.", "Cargando…": "Loading…", "Total:": "Total:",
     "Lo que tu equipo y tú han clasificado en cada cuenta de gasto, y los reembolsos enviados. Pantalla solo de consulta.": "What your team and you have classified in each expense account, and the reimbursements submitted. View only.",
     "Por autorizar jefe": "Pending manager approval",
+    "Incluye los gastos de tarjeta y los de los reembolsos enviados (por la fecha de solicitud del reembolso).": "Includes card expenses and expenses from submitted reimbursements (by the reimbursement request date).", "💵 Reembolso": "💵 Reimbursement",
     "Reembolso": "Reimbursement", "Fecha de solicitud": "Request date", "Nombre del reembolso": "Reimbursement name",
     "Monto total": "Total amount", "Historial": "History", "Descargar": "Download", "Distribuido": "Distributed",
     "Total distribuido": "Total distributed", "Total clasificado": "Total classified", "Código de la cuenta": "Account code",

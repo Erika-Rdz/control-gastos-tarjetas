@@ -63,8 +63,21 @@
   }
   const totalReemb = r => Math.round((r.items || []).reduce((t, i) => t + Number(i.amount || 0), 0) * 100) / 100;
 
+  // Los gastos de cada reembolso entran a la tabla por cuenta, a nombre de quien cobra (ej. Manuel, que paga con su dinero)
+  function gastosDeReembolsos(lista) {
+    const out = [];
+    (lista || []).forEach(r => (r.items || []).forEach((i, k) => {
+      if (!Number(i.amount)) return;
+      out.push({ id: "reemb-" + r.id + "-" + k, esReembolso: true, employee: r.beneficiary || r.ownerName || r.ownerEmail || "",
+        account: i.account || "", amount: Number(i.amount || 0), postingDate: r.requestDate || "", date: i.date || r.requestDate || "",
+        supplier: i.place || "", concept: (i.concept || "") + (r.numero ? " (" + r.numero + ")" : ""), center: i.center || "", centerSplits: i.centerSplits || [] });
+    }));
+    return out;
+  }
+
   function tabla(clave, todos, conDepto, reembolsos) {
     const st = estado[clave];
+    if (reembolsos) todos = todos.concat(gastosDeReembolsos(reembolsos));
     const meses = [...new Set(todos.map(periodo).concat((reembolsos || []).map(periodoReemb)).filter(Boolean))].sort().reverse();
     if (st.mes && !meses.includes(st.mes)) st.mes = "";
     const deptos = [];
@@ -93,7 +106,8 @@
       + meses.map(p => `<option value="${p}" ${p === st.mes ? "selected" : ""}>${etiquetaMes(p)}</option>`).join("") + `</select>`
       + (conDepto ? `<b>Departamento:</b><select style="width:auto" onchange="resumenFiltro('${clave}','depto',this.value)"><option value="">Todos</option>`
         + deptos.map(d => `<option value="${esc(d)}" ${sinAcentos(d) === sinAcentos(st.depto) ? "selected" : ""}>${esc(d)}</option>`).join("") + `</select>` : "")
-      + `<span><b>Total clasificado:</b> USD ${num(suma("", ""))} <span style="color:#64748b">(${lista.length} movimientos)</span></span></div>`;
+      + `<span><b>Total clasificado:</b> USD ${num(suma("", ""))} <span style="color:#64748b">(${lista.length} movimientos)</span></span></div>`
+      + (reembolsos && reembolsos.length ? `<p style="color:#64748b;margin-top:-6px">Incluye los gastos de tarjeta y los de los reembolsos enviados (por la fecha de solicitud del reembolso).</p>` : "");
     if (pendientes.length) {
       html += `<p style="color:#A9741F;margin-top:0">⏳ ${pendientes.length} movimiento(s) por USD ${num(pendientes.reduce((t, x) => t + Number(x.amount || 0), 0))} todavía sin cuenta asignada (no se incluyen en la tabla).</p>`;
     }
@@ -112,7 +126,7 @@
       html += `<h3 style="margin-top:24px">Detalle: ${esc(d.cuenta || "Todas las cuentas")} · ${esc(d.emp || "Todos")}</h3>`
         + `<div style="overflow-x:auto"><table><thead><tr><th>Fecha</th><th>Empleado</th><th>Comercio</th><th style="text-align:right">Importe</th><th>Concepto</th><th>Cuenta</th><th>Centro de costos</th><th>Estado</th></tr></thead><tbody>`
         + filas.map(x => `<tr><td>${esc(x.date)}</td><td>${esc(x.employee)}</td><td>${esc(x.supplier || "")}</td><td style="text-align:right">${num(x.amount)}</td><td>${esc(x.concept || "")}</td><td>${esc(x.account || "")}</td>`
-          + `<td>${(x.centerSplits && x.centerSplits.length) ? x.centerSplits.map(p => esc(p.center) + " " + num(p.amount)).join(" + ") : esc(x.center || "")}</td><td>${esc(expenseStatus(x))}</td></tr>`).join("")
+          + `<td>${(x.centerSplits && x.centerSplits.length) ? x.centerSplits.map(p => esc(p.center) + " " + num(p.amount)).join(" + ") : esc(x.center || "")}</td><td>${esc(x.esReembolso ? "💵 Reembolso" : expenseStatus(x))}</td></tr>`).join("")
         + `</tbody></table></div>`;
     }
     return html + htmlReemb;
