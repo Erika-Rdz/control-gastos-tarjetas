@@ -49,6 +49,17 @@ const writeBatchV = (...a) => { bloquear(); return writeBatch(...a); };
 // Correo con el que se buscan "mis" datos: el del empleado que se está viendo, o el de la sesión
 const correoVista = u => (soloVer() && window.verComoEmail) || String((u && u.email) || "").trim().toLowerCase();
 // (el bloqueo de envíos fuera de Firebase se pone en index.html, antes de cargar las librerías)
+
+// ---------- Utilidades ----------
+const norm = v => String(v || "").trim().toLowerCase();
+const esAdmin = email => norm(email) === norm(ADMIN_EMAIL);
+
+function estable(v) {
+  if (v === undefined) return "null";
+  if (Array.isArray(v)) return "[" + v.map(estable).join(",") + "]";
+  if (v && typeof v === "object") return "{" + Object.keys(v).sort().map(k => JSON.stringify(k) + ":" + estable(v[k])).join(",") + "}";
+  return JSON.stringify(v);
+}
 const iguales = (a, b) => estable(a) === estable(b);
 
 // Quita campos temporales de pantalla (los que empiezan con "_") y valores que Firestore no acepta.
