@@ -400,8 +400,9 @@
   async function avisarPeninsula(r, autorizo, esperaJefe) {
     try {
       const sj = session() || {};
-      const url = sj.avisoUrl || (() => { try { const c = JSON.parse(localStorage.getItem("peninsulaConexion") || "null"); return c && c.url; } catch (e) { return ""; } })();
-      if (!url || !window.firebaseAuth || !window.firebaseAuth.currentUser) return;
+      let url = sj.avisoUrl || (() => { try { const c = JSON.parse(localStorage.getItem("peninsulaConexion") || "null"); return c && c.url; } catch (e) { return ""; } })();
+      if (!url && window.urlAvisoActual) url = await window.urlAvisoActual();
+      if (!url || !window.firebaseAuth || !window.firebaseAuth.currentUser) { console.warn("Aviso a Steelie: falta la dirección de Peninsula"); return; }
       const token = await window.firebaseAuth.currentUser.getIdToken(false);
       await fetch(String(url).replace(/\/+$/, "") + "/api/reembolsos-alerta", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
         body: JSON.stringify({ reembolsoId: r.id, empleado: r.beneficiary || r.ownerName || r.ownerEmail || "", nombre: r.name || "", total: total(r),
@@ -668,6 +669,8 @@
     const filas = [...recibidos].sort((a, b) => String(b.signedAt).localeCompare(String(a.signedAt)));
     const pendientes = filas.filter(r => r.status === "Enviado").length;
     box.innerHTML = `<h3>💵 Reembolsos recibidos ${pendientes ? `(${pendientes} por revisar)` : ""}</h3>`
+      + (conexionPs(false) ? `<p style="font-size:12px;color:#2F7A68;margin:-4px 0 8px">🔔 Steelie (Peninsula) te avisa cuando un empleado envía un reembolso.</p>`
+        : `<p style="font-size:12px;color:#A13A3A;margin:-4px 0 8px">⚠️ Este navegador no está conectado con Peninsula. Los avisos a Steelie siguen funcionando si ya te conectaste en otro navegador; si nunca lo has hecho, conéctalo con el botón de Peninsula.</p>`)
       + `<p>Gastos pagados por los usuarios que solicitan reembolso. Los de empleados con jefe asignado llegan aquí para revisión cuando el jefe los autoriza.</p>`
       + `<button class="split-btn" onclick="reembolsosActualizar()">🔄 Actualizar</button>`
       + (filas.length ? `<div style="overflow-x:auto"><table style="margin-top:10px"><thead><tr><th>Solicitante</th><th>Reembolso</th><th>Fecha de solicitud</th><th style="text-align:right">Gastos</th><th style="text-align:right">Total USD</th><th>Firmado</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>`

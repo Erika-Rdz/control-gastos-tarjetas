@@ -88,8 +88,11 @@ function jefeDeEmpleado(nombre) {
 
 // Dirección del sistema de Peninsula (la guarda Erika al conectar "Enviar a Peninsula"); los avisos de reembolso salen desde ahí
 function urlPeninsula() { try { const c = JSON.parse(localStorage.getItem("peninsulaConexion") || "null"); return c && c.url ? String(c.url) : ""; } catch (e) { return ""; } }
+// Si este navegador no tiene la conexión con Peninsula (ej. la administradora entró desde otro equipo),
+// se conserva la dirección que ya estaba guardada para no borrarle el aviso de Steelie a todos.
+function urlAvisoGuardada() { for (const a of accesosSincronizados.values()) if (a && a.avisoUrl) return a.avisoUrl; return ""; }
 function accesosDeseados() {
-  const m = new Map(), avisoUrl = urlPeninsula();
+  const m = new Map(), avisoUrl = urlPeninsula() || urlAvisoGuardada();
   (s.employees || []).forEach(e => {
     const email = correoDeEmpleado(e.name);
     if (!email || m.has(email)) return;
@@ -489,6 +492,15 @@ window.cargarSesionEmpleado = async function (email) {
     avisoReembolso: info.avisoReembolso || "",
     avisoUrl: info.avisoUrl || ""
   };
+};
+
+// Dirección de Peninsula para avisar a Steelie, leída en el momento (por si la sesión se abrió antes de que se guardara)
+window.urlAvisoActual = async function () {
+  try {
+    const u = auth.currentUser; if (!u || !u.email) return "";
+    const d = await getDoc(doc(db, "accesos", u.email.toLowerCase()));
+    return d.exists() ? String(d.data().avisoUrl || "") : "";
+  } catch (e) { return ""; }
 };
 
 // El empleado guarda solo los campos permitidos que realmente cambió.
