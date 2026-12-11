@@ -47,16 +47,25 @@
     if (b) b.style.display = visible ? "block" : "none";
   }
   function asegurarPaginas() {
-    asegurar("resumenEquipo", "Resumen de mi equipo", "Lo que tu equipo ha clasificado en cada cuenta de gasto. Pantalla solo de consulta.",
+    asegurar("resumenEquipo", "Resumen de mi equipo", "Lo que tu equipo y tú han clasificado en cada cuenta de gasto, y los reembolsos enviados. Pantalla solo de consulta.",
       "resumenEquipoBox", "navResumenEquipo", "📊 Resumen del equipo", "showEmployeePage('resumenEquipo',this)", esJefe());
     asegurar("resumenAdmin", "Resumen por empleado", "Lo que cada empleado ha clasificado en cada cuenta de gasto. Pantalla solo de consulta.",
       "resumenAdminBox", "navResumenAdmin", "📊 Resumen por empleado", "show('resumenAdmin',this);renderResumenAdmin()", esAdmin());
   }
 
   // ---------- Tabla ----------
-  function tabla(clave, todos, conDepto) {
+  // Mes del reembolso: fecha de solicitud (MM/DD/YYYY) o de creación
+  function periodoReemb(r) {
+    const t = String(r.requestDate || "").trim();
+    const m = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if (m) return m[3] + "-" + m[1].padStart(2, "0");
+    return String(r.createdAt || r.updatedAt || "").slice(0, 7);
+  }
+  const totalReemb = r => Math.round((r.items || []).reduce((t, i) => t + Number(i.amount || 0), 0) * 100) / 100;
+
+  function tabla(clave, todos, conDepto, reembolsos) {
     const st = estado[clave];
-    const meses = [...new Set(todos.map(periodo).filter(Boolean))].sort().reverse();
+    const meses = [...new Set(todos.map(periodo).concat((reembolsos || []).map(periodoReemb)).filter(Boolean))].sort().reverse();
     if (st.mes && !meses.includes(st.mes)) st.mes = "";
     const deptos = [];
     if (conDepto) todos.forEach(x => { const d = deptoDe(x.employee); if (d && !deptos.some(z => sinAcentos(z) === sinAcentos(d))) deptos.push(d); });
@@ -88,7 +97,8 @@
     if (pendientes.length) {
       html += `<p style="color:#A9741F;margin-top:0">⏳ ${pendientes.length} movimiento(s) por USD ${num(pendientes.reduce((t, x) => t + Number(x.amount || 0), 0))} todavía sin cuenta asignada (no se incluyen en la tabla).</p>`;
     }
-    if (!lista.length) return html + "<p>No hay gastos clasificados para este filtro.</p>";
+    const htmlReemb = reembolsos ? seccionReembolsos(reembolsos.filter(r => !st.mes || periodoReemb(r) === st.mes)) : "";
+    if (!lista.length) return html + "<p>No hay gastos de tarjeta clasificados para este filtro.</p>" + htmlReemb;
 
     html += `<div style="overflow-x:auto"><table><thead><tr><th>Código cuenta</th><th>Cuenta de gastos</th>`
       + empleados.map(e => `<th style="text-align:right;white-space:nowrap">${esc(e)}</th>`).join("")
@@ -105,7 +115,35 @@
           + `<td>${(x.centerSplits && x.centerSplits.length) ? x.centerSplits.map(p => esc(p.center) + " " + num(p.amount)).join(" + ") : esc(x.center || "")}</td><td>${esc(expenseStatus(x))}</td></tr>`).join("")
         + `</tbody></table></div>`;
     }
-    return html;
+    return html + htmlReemb;
+  }
+
+  // Reembolsos enviados (del equipo y los propios) en el mes elegido
+  function seccionReembolsos(lista) {
+    let h = `<h3 style="margin-top:26px">💵 Reembolsos enviados</h3>`;
+    if (reembCargando) return h + `<p style="color:#64748b">Cargando…</p>`;
+    if (!lista.length) return h + `<p style="color:#64748b">No hay reembolsos enviados en este mes.</p>`;
+    const tot = lista.reduce((t, r) => t + totalReemb(r), 0);
+    return h + `<p style="margin-top:0"><b>Total:</b> USD ${num(tot)} <span style="color:#64748b">(${lista.length} reembolso(s))</span></p>`
+      + `<div style="overflow-x:auto"><table><thead><tr><th>Empleado</th><th>Reembolso</th><th>Fecha de solicitud</th><th style="text-align:right">Gastos</th><th style="text-align:right">Total USD</th><th>Estado</th></tr></thead><tbody>`
+      + lista.slice().sort((a, b) => String(periodoReemb(b) + (b.requestDate || "")).localeCompare(String(periodoReemb(a) + (a.requestDate || ""))))
+        .map(r => `<tr><td>${esc(r.beneficiary || r.ownerName || r.ownerEmail || "")}${r.beneficiary ? `<br><small style="color:#64748b">capturó ${esc(r.ownerName || r.ownerEmail || "")}</small>` : ""}</td>`
+          + `<td><b>${esc(r.name || "Reembolso")}</b>${r.numero ? `<br><small style="color:#64748b">${esc(r.numero)}</small>` : ""}</td><td>${esc(r.requestDate || "")}</td>`
+          + `<td style="text-align:right">${(r.items || []).length}</td><td style="text-align:right">${num(totalReemb(r))}</td><td>${esc(r.payStatus === "Pagado" ? "Pagado" : r.status || "")}</td></tr>`).join("")
+      + `</tbody></table></div>`;
+  }
+  let reembEquipo = null, reembCargando = false;
+  async function cargarReembolsos() {
+    if (reembEquipo || reembCargando) return;
+    reembCargando = true;
+    try {
+      const [equipo, propios] = await Promise.all([window.reembolsosPorAutorizar ? window.reembolsosPorAutorizar() : [], window.misReembolsos ? window.misReembolsos() : []]);
+      const m = new Map();
+      equipo.concat(propios).forEach(r => { if (r && r.status && r.status !== "Borrador") m.set(r.id, r); });
+      reembEquipo = [...m.values()];
+    } catch (e) { console.warn("No se pudieron cargar los reembolsos del equipo:", e); reembEquipo = []; }
+    reembCargando = false;
+    pintar("equipo");
   }
 
   window.resumenFiltro = function (clave, campo, valor) { estado[clave][campo] = valor || ""; estado[clave].detalle = null; pintar(clave); };
@@ -114,7 +152,14 @@
   function pintar(clave) {
     if (clave === "equipo") {
       const box = document.getElementById("resumenEquipoBox");
-      if (box && esJefe()) box.innerHTML = tabla("equipo", s.teamExpenses || [], false);
+      if (box && esJefe()) {
+        // Gastos del equipo + los propios del jefe (si también tiene tarjeta)
+        const m = new Map();
+        (s.teamExpenses || []).forEach(x => m.set(x.id, x));
+        if (session()?.employee) (s.expenses || []).forEach(x => m.set(x.id, x));
+        if (!reembEquipo) cargarReembolsos();
+        box.innerHTML = tabla("equipo", [...m.values()], false, reembEquipo || []);
+      }
     } else {
       const box = document.getElementById("resumenAdminBox");
       if (box && esAdmin()) box.innerHTML = tabla("admin", s.expenses || [], true);
