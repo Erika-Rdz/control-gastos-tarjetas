@@ -68,6 +68,17 @@
 
   // ---------- Formato del reporte (mismo diseño que el reporte mensual) ----------
   function codigoCuenta(nombre) { const a = (s.accounts || []).find(a => a.name === nombre); return a ? String(a.code || "") : ""; }
+  // Líneas contables para el layout FB60 de Peninsula: cuenta SAP, centro de costo (código), importe y concepto (una por centro si está dividido)
+  const codigoCentroR = nombre => { const c = (s.centers || []).find(c => c.name === nombre); return c ? String(c.code || "") : String(nombre || ""); };
+  function lineasPeninsula(r) {
+    const out = [];
+    (r.items || []).forEach(i => {
+      const base = { fecha: usAIsoFecha(i.date) || (/^\d{4}-\d{2}-\d{2}$/.test(String(i.date || "")) ? i.date : ""), cuenta: String(i.accountCode || codigoCuenta(i.account) || ""), texto: i.concept || "", comercio: i.place || "" };
+      if (dividido(i)) i.centerSplits.forEach(c => out.push(Object.assign({}, base, { centro: codigoCentroR(c.center), importe: Number(c.amount || 0) })));
+      else out.push(Object.assign({}, base, { centro: codigoCentroR(i.center), importe: Number(i.amount || 0) }));
+    });
+    return out;
+  }
   function comoReporte(r) {
     const items = [...(r.items || [])].sort((a, b) => ordenFecha(a.date).localeCompare(ordenFecha(b.date)));
     const fechas = items.map(i => i.date).filter(Boolean);
@@ -600,12 +611,21 @@
       const api = window.ReporteAPI; if (!api) throw new Error("El generador de reportes todavía no está listo. Recarga la página.");
       aviso("Preparando el PDF con comprobantes...");
       const bytes = await api.pdf(comoReporte({ ...r, peninsulaNumero: datos.numero }), true, aviso);
-      const b64 = aBase64(bytes);
-      if (b64.length > 4300000) throw new Error("El PDF pesa demasiado para enviarlo (" + (bytes.length / 1048576).toFixed(1) + " MB; el máximo es 3 MB). Descárgalo y súbelo a mano en Peninsula.");
+      // PDF grande: el reembolso se crea primero y el PDF se manda en partes de 2.5 MB (Peninsula acepta ~4 MB por envío)
+      const TAM = 2500000, enPartes = bytes.length > TAM, partes = Math.ceil(bytes.length / TAM);
+      if (partes > 20) throw new Error("El PDF pesa demasiado (" + (bytes.length / 1048576).toFixed(1) + " MB; el máximo es 50 MB). Descárgalo y súbelo a mano en Peninsula.");
+      const b64 = enPartes ? "" : aBase64(bytes);
       aviso("Enviando a Peninsula...");
       const j = await llamarPs(c, "", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
         id: r.id, empleado: quienCobra(r), correo: r.ownerEmail, nombre: (r.name || "") + capturo(r), fechaSolicitud: usAIsoFecha(r.requestDate),
-        total: total(r), numero: datos.numero, proveedorNum: datos.vendor, vencimiento: datos.vence, pdf: b64 }) });
+        total: total(r), numero: datos.numero, proveedorNum: datos.vendor, vencimiento: datos.vence, pdf: b64, lineas: lineasPeninsula(r) }) });
+      if (enPartes) {
+        for (let n = 0; n < partes; n++) {
+          aviso("Enviando el PDF a Peninsula... parte " + (n + 1) + " de " + partes);
+          await llamarPs(c, "/pdf/parte", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: r.id, n, partes, data: aBase64(new Uint8Array(bytes).subarray(n * TAM, (n + 1) * TAM)) }) });
+        }
+      }
+      await window.pagoReembolso(r.id, { lineasEnviadas: true }).catch(() => {});
       await window.pagoReembolso(r.id, { peninsulaId: j.facturaId, peninsulaNumero: datos.numero, payStatus: "Enviado", sentToPayAt: new Date().toISOString(), peninsulaUrl: c.url });
       aviso("");
       alert("Listo. El reembolso llegó a Peninsula como factura autorizada" + (j.repetido ? " (ya estaba enviado antes)" : "") + ".\n\nCuando lo agregues a un lote de pago, " + (r.ownerName || "el empleado") + " verá la fecha programada en su pantalla.");
@@ -637,8 +657,17 @@
     if (sincronizando || !esAdmin()) return;
     const c = conexionPs(false); if (!c) return;
     const enviados = recibidos.filter(r => r.peninsulaId && r.payStatus !== "Pagado");
-    if (!enviados.length) return;
+    // Los que se mandaron antes de que Peninsula guardara las cuentas: se le mandan una vez (para el layout FB60)
+    const sinLineas = recibidos.filter(r => r.peninsulaId && !r.lineasEnviadas);
+    if (!enviados.length && !sinLineas.length) return;
     sincronizando = true;
+    for (const r of sinLineas) {
+      try {
+        await llamarPs(c, "/lineas", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: r.id, lineas: lineasPeninsula(r) }) });
+        await window.pagoReembolso(r.id, { lineasEnviadas: true }); r.lineasEnviadas = true;
+      } catch (e) { console.warn("No se pudieron mandar las cuentas a Peninsula:", e); }
+    }
+    if (!enviados.length) { sincronizando = false; return; }
     try {
       const estado = await llamarPs(c, "/estado?ids=" + enviados.map(r => r.peninsulaId).join(","), { method: "GET" });
       let hubo = false;
