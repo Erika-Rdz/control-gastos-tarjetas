@@ -35,15 +35,22 @@ function quitarEmpleado(i){const e=s.employees[i];if(!e)return;const n=(s.expens
 load();render();
 </script>
 <script>
-/* "Ver como" (administradora, solo lectura): se bloquea cualquier envío desde esta pestaña antes de que carguen las demás librerías */
+/* "Ver como" (administradora, solo lectura). Firebase necesita enviar datos para mantener la sesión y leer
+   (Google), así que eso se deja pasar; los cambios en Firebase se bloquean en firebase-datos.js.
+   Aquí se bloquean los envíos a otros lados: correos, Peninsula y subir comprobantes. */
 (function () { if (!/[?&]verComo=/.test(location.search)) return; window.VER_COMO_PESTANA = true;
+  var permitido = function (url) { var u = String(url || ''); try { u = new URL(u, location.href).href; } catch (e) {}
+    return /^https:\/\/([a-z0-9-]+\.)*(googleapis\.com|gstatic\.com|firebaseio\.com|firebaseapp\.com|firebasestorage\.app)(\/|$)/i.test(u)
+      || /\/storage\/v1\/object\/sign\//.test(u); };
   var f = window.fetch.bind(window);
-  window.fetch = function (url, opt) { var m = String((opt && opt.method) || (url && url.method) || 'GET').toUpperCase();
-    if (['GET', 'HEAD', 'OPTIONS'].indexOf(m) < 0) return Promise.reject(new Error('Modo «Ver como»: no se envía nada.')); return f(url, opt); };
-  var x = XMLHttpRequest.prototype.send; XMLHttpRequest.prototype.send = function (b) { if (b) throw new Error('Modo «Ver como»: no se envía nada.'); return x.apply(this, arguments); };
+  window.fetch = function (url, opt) { var m = String((opt && opt.method) || (url && url.method) || 'GET').toUpperCase(); var dir = url && url.url ? url.url : url;
+    if (['GET', 'HEAD', 'OPTIONS'].indexOf(m) < 0 && !permitido(dir)) return Promise.reject(new Error('Modo «Ver como»: no se envía nada.')); return f(url, opt); };
+  var abrir = XMLHttpRequest.prototype.open, enviar = XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.open = function (m, url) { this._vcM = String(m || 'GET').toUpperCase(); this._vcU = url; return abrir.apply(this, arguments); };
+  XMLHttpRequest.prototype.send = function () { if (['GET', 'HEAD', 'OPTIONS'].indexOf(this._vcM) < 0 && !permitido(this._vcU)) throw new Error('Modo «Ver como»: no se envía nada.'); return enviar.apply(this, arguments); };
 })();
 </script>
-<script type="module" src="firebase-datos.js?v=20261211b"></script>
+<script type="module" src="firebase-datos.js?v=20261211c"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script><script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script><script src="truist-importer.js"></script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="supabase-config.js"></script><script src="receipt-storage.js?v=20261207b"></script><script src="configuracion-ui.js"></script><script src="user-access.js"></script><script src="employee-mode.js"></script><script src="employee-reports.js"></script><script src="autorizaciones.js"></script><script src="resumen-equipo.js?v=20261211a"></script><script src="vista-hoja.js"></script><script src="reporte-mensual.js?v=20261207d"></script><script src="reembolsos.js?v=20261210g"></script><script src="avisos-correo.js"></script><script src="vista-celular.js?v=20261210d"></script><script src="filas-division.js"></script><script src="ver-como.js?v=20261211a"></script>
 <script src="revisado-admin.js"></script><script src="idioma.js?v=20261211a"></script>
 <link rel="stylesheet" href="tema.css"></body></html>
