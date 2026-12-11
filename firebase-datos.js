@@ -37,16 +37,18 @@ let escuchasSesion = [];          // escuchas del empleado / jefe
 let colaGuardado = Promise.resolve();
 let renderPendiente = false;
 
-// ---------- Utilidades ----------
-const norm = v => String(v || "").trim().toLowerCase();
-const esAdmin = email => norm(email) === norm(ADMIN_EMAIL);
-
-function estable(v) {
-  if (v === undefined) return "null";
-  if (Array.isArray(v)) return "[" + v.map(estable).join(",") + "]";
-  if (v && typeof v === "object") return "{" + Object.keys(v).sort().map(k => JSON.stringify(k) + ":" + estable(v[k])).join(",") + "}";
-  return JSON.stringify(v);
-}
+// ---------- "Ver como" (administradora): ver la pantalla de un empleado o jefe SOLO PARA CONSULTA ----------
+// Se abre en otra pestaña con ?verComo=correo. En ese modo no se guarda nada (Firebase, correos, Peninsula, comprobantes).
+const VER_COMO = (new URLSearchParams(location.search).get("verComo") || "").trim().toLowerCase();
+const soloVer = () => !!window.SOLO_VER;
+const bloquear = () => { if (soloVer()) throw new Error("Estás en modo «Ver como»: es solo para ver, no se guardan cambios."); };
+const updateDocV = (...a) => { bloquear(); return updateDoc(...a); };
+const setDocV = (...a) => { bloquear(); return setDoc(...a); };
+const deleteDocV = (...a) => { bloquear(); return deleteDoc(...a); };
+const writeBatchV = (...a) => { bloquear(); return writeBatch(...a); };
+// Correo con el que se buscan "mis" datos: el del empleado que se está viendo, o el de la sesión
+const correoVista = u => (soloVer() && window.verComoEmail) || String((u && u.email) || "").trim().toLowerCase();
+// (el bloqueo de envíos fuera de Firebase se pone en index.html, antes de cargar las librerías)
 const iguales = (a, b) => estable(a) === estable(b);
 
 // Quita campos temporales de pantalla (los que empiezan con "_") y valores que Firestore no acepta.
@@ -180,7 +182,7 @@ function datosSinGastos() {
 
 async function ejecutarEnLotes(operaciones) {
   for (let i = 0; i < operaciones.length; i += 400) {
-    const lote = writeBatch(db);
+    const lote = writeBatchV(db);
     operaciones.slice(i, i + 400).forEach(op => op(lote));
     await lote.commit();
   }
@@ -298,7 +300,7 @@ window.cargarDatosAdmin = async function () {
   // Migración única: pasa los gastos del documento de la administradora a la colección "gastos".
   if (datos && Array.isArray(datos.expenses) && datos.expenses.length && !datos.gastosMigrados) {
     try {
-      await setDoc(doc(db, "respaldos", "antes-de-migrar-" + Date.now()), { fecha: new Date().toISOString(), datos });
+      await setDocV(doc(db, "respaldos", "antes-de-migrar-" + Date.now()), { fecha: new Date().toISOString(), datos });
     } catch (e) {
       console.warn("No se pudo guardar el respaldo en Firebase; se descargará en tu computadora.", e);
       const a = document.createElement("a");
@@ -319,7 +321,7 @@ window.cargarDatosAdmin = async function () {
     });
     await ejecutarEnLotes(ops);
     s.gastosMigrados = true;
-    await setDoc(ref, { datos: datosSinGastos() });
+    await setDocV(ref, { datos: datosSinGastos() });
   }
 
   const gastos = await getDocs(collection(db, "gastos"));
@@ -436,6 +438,12 @@ function escucharLista(q, obtenerLista, alCambiar) {
   }, err => console.error("Error en la sincronización:", err));
 }
 
+// Para el botón "Ver como": usuarios con acceso (nombre, correo, si es jefe)
+window.usuariosParaVer = function () {
+  try { return [...accesosDeseados().entries()].filter(([, a]) => a && a.enabled !== false).map(([email, a]) => ({ email, nombre: a.employee || a.bossName || email, jefe: !!a.isBoss, empleado: !!a.employee }))
+    .sort((x, y) => x.nombre.localeCompare(y.nombre)); } catch (e) { return []; }
+};
+
 window.cargarSesionEmpleado = async function (email) {
   email = norm(email);
   const acceso = await getDoc(doc(db, "accesos", email));
@@ -518,7 +526,7 @@ window.guardarGastoEmpleado = async function (x) {
   });
   if (!Object.keys(cambios).length) return;
   try {
-    await updateDoc(doc(db, "gastos", id), cambios);
+    await updateDocV(doc(db, "gastos", id), cambios);
   } catch (e) {
     // Para saber por qué Firebase no dejó guardar: qué campos se mandaron y de quién es el gasto
     const u = auth.currentUser;
@@ -536,7 +544,7 @@ window.decidirAutorizacion = async function (id, decision, comentario) {
   let nombre = u.email;
   try { nombre = JSON.parse(sessionStorage.getItem("controlGastosSession") || "{}").bossName || u.email; } catch (e) {}
   const cambios = { authStatus: decision, authBy: norm(u.email), authByName: nombre, authAt: new Date().toISOString(), authComment: comentario || "" };
-  await updateDoc(doc(db, "gastos", id), cambios);
+  await updateDocV(doc(db, "gastos", id), cambios);
   const x = (s.teamExpenses || []).find(g => g.id === id);
   if (x) Object.assign(x, cambios);
 };
@@ -557,14 +565,14 @@ window.enviarReporteMensual = async function (datos) {
     bossEmail: jefeEmail, bossName: jefeEmail ? (sess.jefeNombre || "") : "",
     bossApprovedBy: "", bossApprovedName: "", bossApprovedAt: "" }));
   registro.signedAtServer = serverTimestamp();
-  await setDoc(doc(db, "reportes", id), registro);
+  await setDocV(doc(db, "reportes", id), registro);
   if (window.avisarCorreo) window.avisarCorreo(registro.status === "Por autorizar jefe" ? "reporte_jefe" : "reporte_admin", registro);
   return id;
 };
 window.misReportesMensuales = async function () {
   const u = auth.currentUser;
   if (!u) return [];
-  const r = await getDocs(query(collection(db, "reportes"), where("employeeEmail", "==", norm(u.email))));
+  const r = await getDocs(query(collection(db, "reportes"), where("employeeEmail", "==", correoVista(u))));
   return r.docs.map(d => ({ id: d.id, ...d.data() }));
 };
 window.reportesMensualesRecibidos = async function () {
@@ -575,7 +583,7 @@ window.reportesMensualesRecibidos = async function () {
 window.reportesPorAutorizar = async function () {
   const u = auth.currentUser;
   if (!u) return [];
-  const r = await getDocs(query(collection(db, "reportes"), where("bossEmail", "==", norm(u.email))));
+  const r = await getDocs(query(collection(db, "reportes"), where("bossEmail", "==", correoVista(u))));
   return r.docs.map(d => ({ id: d.id, ...d.data() }));
 };
 // Jefe: autoriza (pasa a Cuentas por Pagar) o devuelve al empleado.
@@ -588,20 +596,20 @@ window.decidirReporteJefe = async function (id, autorizar, comentario) {
   const cambios = autorizar
     ? { status: "Enviado", bossApprovedBy: norm(u.email), bossApprovedName: nombre, bossApprovedAt: ahora }
     : { status: "Devuelto", reviewComment: comentario || "", reviewedBy: norm(u.email), reviewedByName: nombre, reviewedAt: ahora };
-  await updateDoc(doc(db, "reportes", id), cambios);
+  await updateDocV(doc(db, "reportes", id), cambios);
   if (autorizar && window.avisarCorreo) {
     getDoc(doc(db, "reportes", id)).then(d => { if (d.exists()) window.avisarCorreo("reporte_autorizado", d.data()); }).catch(e => console.warn(e));
   }
 };
 window.cambiarEstadoReporte = async function (id, status, comentario) {
   const u = auth.currentUser;
-  await updateDoc(doc(db, "reportes", id), { status, reviewComment: comentario || "", reviewedBy: norm(u && u.email), reviewedByName: "Cuentas por Pagar", reviewedAt: new Date().toISOString() });
+  await updateDocV(doc(db, "reportes", id), { status, reviewComment: comentario || "", reviewedBy: norm(u && u.email), reviewedByName: "Cuentas por Pagar", reviewedAt: new Date().toISOString() });
 };
 
 // ---------- Reembolsos ----------
 window.misReembolsos = async function () {
   const u = auth.currentUser; if (!u) return [];
-  const r = await getDocs(query(collection(db, "reembolsos"), where("ownerEmail", "==", norm(u.email))));
+  const r = await getDocs(query(collection(db, "reembolsos"), where("ownerEmail", "==", correoVista(u))));
   return r.docs.map(d => ({ id: d.id, ...d.data() }));
 };
 window.guardarReembolso = async function (id, datos) {
@@ -618,13 +626,13 @@ window.guardarReembolso = async function (id, datos) {
   } else if (registro.status === "Borrador") {
     registro.bossEmail = "";
   }
-  await setDoc(doc(db, "reembolsos", id), registro);
+  await setDocV(doc(db, "reembolsos", id), registro);
   if (window.avisarCorreo && registro.status === "Por autorizar jefe") window.avisarCorreo("reembolso_jefe", registro);
   else if (window.avisarCorreo && registro.status === "Enviado") window.avisarCorreo("reembolso", registro);
 };
-window.eliminarReembolso = async function (id) { await deleteDoc(doc(db, "reembolsos", id)); };
+window.eliminarReembolso = async function (id) { await deleteDocV(doc(db, "reembolsos", id)); };
 // Administradora: elimina un reporte mensual recibido.
-window.eliminarReporteMensual = async function (id) { await deleteDoc(doc(db, "reportes", id)); };
+window.eliminarReporteMensual = async function (id) { await deleteDocV(doc(db, "reportes", id)); };
 window.reembolsosRecibidos = async function () {
   const r = await getDocs(collection(db, "reembolsos"));
   return r.docs.map(d => ({ id: d.id, ...d.data() })).filter(x => x.status !== "Borrador");
@@ -632,7 +640,7 @@ window.reembolsosRecibidos = async function () {
 // Jefe: reembolsos de su equipo (pendientes y ya revisados por él).
 window.reembolsosPorAutorizar = async function () {
   const u = auth.currentUser; if (!u) return [];
-  const r = await getDocs(query(collection(db, "reembolsos"), where("bossEmail", "==", norm(u.email))));
+  const r = await getDocs(query(collection(db, "reembolsos"), where("bossEmail", "==", correoVista(u))));
   return r.docs.map(d => ({ id: d.id, ...d.data() }));
 };
 // Jefe: autoriza (pasa a Cuentas por Pagar) o devuelve al empleado.
@@ -645,18 +653,18 @@ window.decidirReembolsoJefe = async function (id, autorizar, comentario) {
   const cambios = autorizar
     ? { status: "Enviado", bossApprovedBy: norm(u.email), bossApprovedName: nombre, bossApprovedAt: ahora }
     : { status: "Devuelto", reviewComment: comentario || "", reviewedBy: norm(u.email), reviewedByName: nombre, reviewedAt: ahora };
-  await updateDoc(doc(db, "reembolsos", id), cambios);
+  await updateDocV(doc(db, "reembolsos", id), cambios);
   if (autorizar && window.avisarCorreo) {
     getDoc(doc(db, "reembolsos", id)).then(d => { if (d.exists()) window.avisarCorreo("reembolso_autorizado", d.data()); }).catch(e => console.warn(e));
   }
 };
 // Administradora: guarda el envío a Peninsula y el estado de pago que regresa de allá.
 window.pagoReembolso = async function (id, cambios) {
-  await updateDoc(doc(db, "reembolsos", id), JSON.parse(JSON.stringify(cambios)));
+  await updateDocV(doc(db, "reembolsos", id), JSON.parse(JSON.stringify(cambios)));
 };
 window.estadoReembolso = async function (id, status, comentario) {
   const u = auth.currentUser;
-  await updateDoc(doc(db, "reembolsos", id), { status, reviewComment: comentario || "", reviewedBy: norm(u && u.email), reviewedByName: "Cuentas por Pagar", reviewedAt: new Date().toISOString() });
+  await updateDocV(doc(db, "reembolsos", id), { status, reviewComment: comentario || "", reviewedBy: norm(u && u.email), reviewedByName: "Cuentas por Pagar", reviewedAt: new Date().toISOString() });
 };
 
 // ---------- Restaurar sesión al recargar la página ----------
@@ -666,6 +674,27 @@ const primerEstado = new Promise(res => { const off = onAuthStateChanged(auth, u
   const u = await primerEstado;
   if (!u) { sessionStorage.removeItem("controlGastosSession"); return; }
   try {
+    if (esAdmin(u.email) && VER_COMO) {
+      // La administradora viendo la pantalla de un empleado o jefe (solo lectura)
+      window.SOLO_VER = true; window.verComoEmail = VER_COMO;
+      const sess = await window.cargarSesionEmpleado(VER_COMO);
+      sess.soloVer = true;
+      sessionStorage.setItem("controlGastosSession", JSON.stringify(sess));
+      document.getElementById("loginScreen").style.display = "none";
+      document.getElementById("appShell").style.display = "block";
+      document.getElementById("userLabel").textContent = sess.name;
+      document.getElementById("roleLabel").textContent = sess.isBoss ? "Jefe" : sess.role;
+      const aviso = document.createElement("div");
+      aviso.id = "avisoVerComo";
+      aviso.style.cssText = "position:sticky;top:0;z-index:9999;background:#FFF3CD;color:#7A5200;border-bottom:2px solid #E0B400;padding:8px 14px;font-weight:bold;text-align:center";
+      aviso.textContent = "👁 Estás viendo la pantalla de " + sess.name + " (" + VER_COMO + "). Es solo para ver: no se guarda ningún cambio. Cierra esta pestaña para volver.";
+      document.body.prepend(aviso);
+      document.title = "👁 " + sess.name + " · " + document.title;
+      window.render();
+      if (window.applyRoleUI) window.applyRoleUI(sess);
+      if (window.installEmployeeReports) window.installEmployeeReports();
+      return;
+    }
     if (esAdmin(u.email)) {
       const sess = { user: u.email, name: "Administrador", role: "Administrador" };
       sessionStorage.setItem("controlGastosSession", JSON.stringify(sess));
