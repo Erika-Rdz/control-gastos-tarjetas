@@ -46,7 +46,7 @@ const priorRender=window.render||render;window.render=render=function(){priorRen
 })();
 
 // Carga la administración de centros de costos después de las funciones principales.
-(function(){const script=document.createElement("script");script.src="center-admin.js";document.body.appendChild(script)})();
+(function(){const script=document.createElement("script");script.src="center-admin.js?v=20261211d";document.body.appendChild(script)})();
 
 // La administración de límites se hace desde Cuentas de gasto; se oculta la sección duplicada.
 (function(){
@@ -55,10 +55,10 @@ document.querySelectorAll("nav button").forEach(btn=>{if(btn.getAttribute("oncli
 })();
 
 // Carga la sección de reportes contables.
-(function(){const script=document.createElement("script");script.src="reports.js";document.body.appendChild(script)})();
+(function(){const script=document.createElement("script");script.src="reports.js?v=20261211d";document.body.appendChild(script)})();
 
 // Carga el resumen anual por empleado en el Dashboard.
 (function(){const script=document.createElement("script");script.src="dashboard-annual.js";script.onload=function(){const c=document.createElement("script");c.src="cotejo-sap.js?v=2";document.body.appendChild(c)};document.body.appendChild(script)})();
 
 // Carga la conciliación manual del estado de cuenta en el Dashboard.
-(function(){const script=document.createElement("script");script.src="statement-summary.js";document.body.appendChild(script)})();
+(function(){const script=document.createElement("script");script.src="statement-summary.js?v=20261211d";document.body.appendChild(script)})();
