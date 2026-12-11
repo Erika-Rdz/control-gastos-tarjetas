@@ -81,6 +81,9 @@
     if (reembolsos) todos = todos.concat(gastosDeReembolsos(reembolsos));
     const meses = [...new Set(todos.map(periodo).concat((reembolsos || []).map(periodoReemb)).filter(Boolean))].sort().reverse();
     if (st.mes && !meses.includes(st.mes)) st.mes = "";
+    // En el resumen del jefe no hay "Todos los meses" (para no confundir): siempre un mes, el más reciente al abrir
+    const sinTodos = clave === "equipo";
+    if (sinTodos && !st.mes && meses.length) st.mes = meses[0];
     const deptos = [];
     if (conDepto) todos.forEach(x => { const d = deptoDe(x.employee); if (d && !deptos.some(z => sinAcentos(z) === sinAcentos(d))) deptos.push(d); });
     deptos.sort((a, b) => a.localeCompare(b));
@@ -103,7 +106,7 @@
     };
 
     let html = `<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:14px"><b>Mes:</b>`
-      + `<select style="width:auto" onchange="resumenFiltro('${clave}','mes',this.value)"><option value="">Todos los meses</option>`
+      + `<select style="width:auto" onchange="resumenFiltro('${clave}','mes',this.value)">${sinTodos ? "" : `<option value="">Todos los meses</option>`}`
       + meses.map(p => `<option value="${p}" ${p === st.mes ? "selected" : ""}>${etiquetaMes(p)}</option>`).join("") + `</select>`
       + (conDepto ? `<b>Departamento:</b><select style="width:auto" onchange="resumenFiltro('${clave}','depto',this.value)"><option value="">Todos</option>`
         + deptos.map(d => `<option value="${esc(d)}" ${sinAcentos(d) === sinAcentos(st.depto) ? "selected" : ""}>${esc(d)}</option>`).join("") + `</select>` : "")
