@@ -80,15 +80,18 @@
     const st = estado[clave];
     if (reembolsos) todos = todos.concat(gastosDeReembolsos(reembolsos));
     const meses = [...new Set(todos.map(periodo).concat((reembolsos || []).map(periodoReemb)).filter(Boolean))].sort().reverse();
-    if (st.mes && !meses.includes(st.mes)) st.mes = "";
-    // En el resumen del jefe no hay "Todos los meses" (para no confundir): siempre un mes, el más reciente al abrir
+    // Años: "A2026" = todo el año (Anual 2026)
+    const anios = [...new Set(meses.map(p => p.slice(0, 4)))];
+    const enPeriodo = p => !st.mes || (st.mes[0] === "A" ? String(p || "").startsWith(st.mes.slice(1) + "-") : p === st.mes);
+    if (st.mes && !meses.includes(st.mes) && !anios.includes(st.mes.slice(1))) st.mes = "";
+    // En lugar de "Todos los meses" hay "Anual AAAA". El jefe abre en el mes más reciente; la administradora en el año
     const sinTodos = clave === "equipo";
-    if (sinTodos && !st.mes && meses.length) st.mes = meses[0];
+    if (!st.mes && meses.length) st.mes = sinTodos ? meses[0] : "A" + anios[0];
     const deptos = [];
     if (conDepto) todos.forEach(x => { const d = deptoDe(x.employee); if (d && !deptos.some(z => sinAcentos(z) === sinAcentos(d))) deptos.push(d); });
     deptos.sort((a, b) => a.localeCompare(b));
 
-    const delPeriodo = todos.filter(x => (!st.mes || periodo(x) === st.mes) && (!st.depto || sinAcentos(deptoDe(x.employee)) === sinAcentos(st.depto)));
+    const delPeriodo = todos.filter(x => enPeriodo(periodo(x)) && (!st.depto || sinAcentos(deptoDe(x.employee)) === sinAcentos(st.depto)));
     const lista = delPeriodo.filter(x => x.account);
     const pendientes = delPeriodo.filter(x => !x.account);
 
@@ -106,7 +109,8 @@
     };
 
     let html = `<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:14px"><b>Mes:</b>`
-      + `<select style="width:auto" onchange="resumenFiltro('${clave}','mes',this.value)">${sinTodos ? "" : `<option value="">Todos los meses</option>`}`
+      + `<select style="width:auto" onchange="resumenFiltro('${clave}','mes',this.value)">`
+      + anios.map(y => `<option value="A${y}" ${"A" + y === st.mes ? "selected" : ""}>Anual ${y}</option>`).join("")
       + meses.map(p => `<option value="${p}" ${p === st.mes ? "selected" : ""}>${etiquetaMes(p)}</option>`).join("") + `</select>`
       + (conDepto ? `<b>Departamento:</b><select style="width:auto" onchange="resumenFiltro('${clave}','depto',this.value)"><option value="">Todos</option>`
         + deptos.map(d => `<option value="${esc(d)}" ${sinAcentos(d) === sinAcentos(st.depto) ? "selected" : ""}>${esc(d)}</option>`).join("") + `</select>` : "")
@@ -115,7 +119,7 @@
     if (pendientes.length) {
       html += `<p style="color:#A9741F;margin-top:0">⏳ ${pendientes.length} movimiento(s) por USD ${num(pendientes.reduce((t, x) => t + Number(x.amount || 0), 0))} todavía sin cuenta asignada (no se incluyen en la tabla).</p>`;
     }
-    const htmlReemb = reembolsos ? seccionReembolsos(reembolsos.filter(r => !st.mes || periodoReemb(r) === st.mes)) : "";
+    const htmlReemb = reembolsos ? seccionReembolsos(reembolsos.filter(r => enPeriodo(periodoReemb(r)))) : "";
     if (!lista.length) return html + "<p>No hay gastos de tarjeta clasificados para este filtro.</p>" + htmlReemb;
 
     html += `<div style="overflow-x:auto"><table><thead><tr><th>Código cuenta</th><th>Cuenta de gastos</th>`
