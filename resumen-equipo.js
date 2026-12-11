@@ -124,8 +124,8 @@
       const d = st.detalle;
       const filas = lista.filter(x => (!d.cuenta || x.account === d.cuenta) && (!d.emp || x.employee === d.emp));
       html += `<h3 style="margin-top:24px">Detalle: ${esc(d.cuenta || "Todas las cuentas")} · ${esc(d.emp || "Todos")}</h3>`
-        + `<div style="overflow-x:auto"><table><thead><tr><th>Fecha</th><th>Empleado</th><th>Comercio</th><th style="text-align:right">Importe</th><th>Concepto</th><th>Cuenta</th><th>Centro de costos</th><th>Estado</th></tr></thead><tbody>`
-        + filas.map(x => `<tr><td>${esc(x.date)}</td><td>${esc(x.employee)}</td><td>${esc(x.supplier || "")}</td><td style="text-align:right">${num(x.amount)}</td><td>${esc(x.concept || "")}</td><td>${esc(x.account || "")}</td>`
+        + `<div style="overflow-x:auto"><table><thead><tr><th>Fecha de compra</th><th>Fecha de cargo (Posting)</th><th>Empleado</th><th>Comercio</th><th style="text-align:right">Importe</th><th>Concepto</th><th>Cuenta</th><th>Centro de costos</th><th>Estado</th></tr></thead><tbody>`
+        + filas.map(x => `<tr><td>${esc(x.date)}</td><td>${esc(x.esReembolso ? "" : x.postingDate || "")}</td><td>${esc(x.employee)}</td><td>${esc(x.supplier || "")}</td><td style="text-align:right">${num(x.amount)}</td><td>${esc(x.concept || "")}</td><td>${esc(x.account || "")}</td>`
           + `<td>${(x.centerSplits && x.centerSplits.length) ? x.centerSplits.map(p => esc(p.center) + " " + num(p.amount)).join(" + ") : esc(x.center || "")}</td><td>${esc(x.esReembolso ? "💵 Reembolso" : expenseStatus(x))}</td></tr>`).join("")
         + `</tbody></table></div>`;
     }
