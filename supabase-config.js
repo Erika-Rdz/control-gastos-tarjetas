@@ -6,9 +6,10 @@
 //   Los comprobantes que ya estaban ahí se siguen buscando en ese proyecto: se abren
 //   en cuanto ese proyecto se reactive. Si nunca se reactiva, se puede quitar.
 window.SUPABASE_CONFIG = {
-  url: "https://leavdaquuxcuybawsotl.supabase.co",
-  publishableKey: "sb_publishable_II80nE923gl6S9_4p6bkcQ_54uHH0-6",
-  anterior: null
+  // Proyecto nuevo (12/29/2026), en la cuenta de Supabase de accountspayable · organización PENINSULA STEEL
+  url: "https://uupaedqknhwehthsyqah.supabase.co",
+  publishableKey: "sb_publishable_4AzgLU3lTcw8V3vYmEBepg_vpYISEB0",
+  anterior: { url: "https://leavdaquuxcuybawsotl.supabase.co", publishableKey: "sb_publishable_II80nE923gl6S9_4p6bkcQ_54uHH0-6" }
 };
 
 // Si un comprobante no está en el proyecto nuevo, se busca en el anterior (mismas rutas).
