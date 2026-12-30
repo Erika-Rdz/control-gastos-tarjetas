@@ -106,7 +106,7 @@
       + '<div class="qb-card ' + (pend.length ? "alerta" : "bien") + '"><h3>' + L("Por hacer", "To do") + "</h3>"
       + '<div class="qb-grande">' + pend.length + "</div>"
       + '<div class="qb-chico">' + (pend.length ? L("cargos sin terminar", "charges to finish") + (faltaComp.length ? " · " + faltaComp.length + " " + L("sin comprobante", "without receipt") : "") : L("¡Todo al día!", "All caught up!")) + "</div>"
-      + (pend.length ? '<button type="button" class="qb-accion" data-ir="gastos">' + L("Completar ahora", "Finish now") + " →</button>" : "") + "</div>"
+      + (pend.length ? '<button type="button" class="qb-accion" data-ir="revisar">' + L("Revisar ahora", "Review now") + " →</button>" : "") + "</div>"
       // Gastado este mes
       + '<div class="qb-card"><h3>' + L("Gastado este mes", "Spent this month") + "</h3>"
       + '<div class="qb-grande">' + dinero(totalMes) + '</div><div class="qb-chico">' + delMes.length + " " + L("cargos", "charges") + "</div>"
@@ -125,7 +125,7 @@
         || '<div class="qb-fila"><span class="f">—</span><span>' + L("No tienes cargos todavía.", "You have no charges yet.") + "</span></div>")
       + "</div>";
 
-    sec.querySelectorAll("[data-ir]").forEach(el => el.addEventListener("click", () => irA(el.dataset.ir)));
+    sec.querySelectorAll("[data-ir]").forEach(el => el.addEventListener("click", () => el.dataset.ir === "revisar" ? abrirRevisar() : irA(el.dataset.ir)));
     if (ses.canReimburse) cargarReembolsos().then(lista => {
       const c = document.getElementById("qbReemb"); if (!c || !lista) return;
       const cuenta = re => lista.filter(r => re.test(String(r.status || ""))).length;
@@ -136,6 +136,113 @@
       c.querySelector("[data-qbn]").addEventListener("click", acciones.reembolso);
     });
   }
+
+  // ---------- Parte 2: bandeja "Por revisar" (como "For review" de QuickBooks) ----------
+  // Cada cargo sin terminar se revisa ahí mismo: cuenta, centro, concepto y comprobante → "Aceptar".
+  const borrador = {};          // lo que el empleado va escribiendo, por gasto (no se pierde si la página se repinta)
+  let pestana = "pend";
+  const datos = () => ((typeof s !== "undefined" ? s : window.s) || {});
+  const idDe = x => x.id || x._firestoreId || "";
+  const valor = (x, campo) => (borrador[idDe(x)] && campo in borrador[idDe(x)]) ? borrador[idDe(x)][campo] : (x[campo] || "");
+  const dividido = x => Array.isArray(x.centerSplits) && x.centerSplits.length > 0;
+  const listoPara = x => valor(x, "concept").trim() && valor(x, "account") && (valor(x, "center") || dividido(x));
+  function navRevisar() {
+    const nav = document.querySelector("nav"); if (!nav) return null;
+    let b = document.getElementById("qbNavRevisar");
+    if (!b) {
+      b = document.createElement("button"); b.id = "qbNavRevisar"; b.type = "button";
+      b.addEventListener("click", abrirRevisar);
+      const inicio = [...nav.querySelectorAll("button")].find(x => /inicio|home/i.test(x.textContent || ""));
+      if (inicio && inicio.nextSibling) nav.insertBefore(b, inicio.nextSibling); else nav.appendChild(b);
+    }
+    const n = (datos().expenses || []).filter(x => !/complet/i.test(estadoDe(x))).length;
+    b.innerHTML = "📥 " + L("Por revisar", "For review") + (n ? ' <span class="qb-badge">' + n + "</span>" : "");
+    b.style.display = sesion()?.employee ? "block" : "none";
+    return b;
+  }
+  function seccionRevisar() {
+    let sec = document.getElementById("qbRevisar");
+    if (!sec) { sec = document.createElement("section"); sec.id = "qbRevisar"; sec.className = "page qb-revisar"; document.querySelector("main").appendChild(sec); }
+    return sec;
+  }
+  function abrirRevisar() {
+    const sec = seccionRevisar(), b = navRevisar();
+    document.querySelectorAll(".page").forEach(x => x.classList.remove("active")); sec.classList.add("active");
+    document.querySelectorAll("nav button").forEach(x => x.classList.remove("active")); b && b.classList.add("active");
+    pintarRevisar(); window.scrollTo(0, 0);
+  }
+  function filaRevisar(x) {
+    const xs = datos().expenses || [], i = xs.indexOf(x), id = h(idDe(x));
+    const estado = estadoDe(x), listo = listoPara(x);
+    const falta = [!valor(x, "account") && L("cuenta", "account"), !(valor(x, "center") || dividido(x)) && L("centro", "center"), !valor(x, "concept").trim() && L("concepto", "memo")].filter(Boolean);
+    const centro = dividido(x)
+      ? '<span class="qb-pill gris">✂️ ' + L("Dividido en ", "Split in ") + x.centerSplits.length + "</span>"
+      : '<select data-c="center" aria-label="' + L("Centro de costos", "Cost center") + '">' + (typeof centerOptions === "function" ? centerOptions(valor(x, "center")) : "") + "</select>";
+    return '<div class="qb-rev ' + (listo ? "listo" : "") + '" data-id="' + id + '" data-i="' + i + '">'
+      + '<div class="qb-rev-top"><span class="f">' + h(mmdd(fecha(x.date))) + '</span><b class="com">' + h(x.supplier || x.merchant || "") + '</b><span class="m">' + dinero(x.amount) + "</span>" + pill(estado) + "</div>"
+      + (pestana === "pend" && /comprobante|receipt/i.test(estado) && !borrador[idDe(x)]
+        // Ya clasificado: solo le falta el comprobante
+        ? '<div class="qb-rev-solo"><span class="qb-rev-resumen">' + h(x.account || "") + " · " + h(dividido(x) ? L("Dividido", "Split") : (x.center || "")) + " · " + h(x.concept || "") + '</span><div class="comp">' + (typeof receiptCell === "function" ? receiptCell(x, i) : "") + "</div></div>"
+        : pestana === "pend"
+        ? '<div class="qb-rev-campos">'
+          + '<label>' + L("Cuenta de gasto", "Expense account") + '<select data-c="account">' + (typeof accountOptions === "function" ? accountOptions(valor(x, "account")) : "") + "</select></label>"
+          + '<label>' + L("Centro de costos", "Cost center") + centro + (dividido(x) ? "" : ' <button type="button" class="qb-link" data-dividir="' + i + '">✂️ ' + L("Dividir", "Split") + "</button>") + "</label>"
+          + '<label class="ancho">' + L("Concepto", "Memo") + '<input type="text" data-c="concept" maxlength="200" value="' + h(valor(x, "concept")) + '" placeholder="' + L("¿Para qué fue este gasto?", "What was this expense for?") + '"></label>'
+          + '<div class="comp"><span class="lbl">' + L("Comprobante", "Receipt") + "</span>" + (typeof receiptCell === "function" ? receiptCell(x, i) : "") + "</div>"
+          + '<div class="acc"><span class="falta">' + (falta.length ? L("Falta: ", "Missing: ") + falta.join(", ") : (sinComp(x) ? L("Listo · sin comprobante todavía", "Ready · no receipt yet") : "")) + "</span>"
+          + '<button type="button" class="qb-aceptar" data-aceptar="1"' + (listo ? "" : " disabled") + ">" + L("Aceptar", "Accept") + "</button></div></div>"
+        : '<div class="qb-rev-resumen">' + h(x.account || "") + " · " + h(dividido(x) ? L("Dividido", "Split") : (x.center || "")) + " · " + h(x.concept || "") + "</div>")
+      + "</div>";
+  }
+  function pintarRevisar() {
+    const sec = seccionRevisar(); if (!sec.classList.contains("active")) return;
+    const xs = (datos().expenses || []).slice().sort((a, b) => (fecha(b.date) || 0) - (fecha(a.date) || 0));
+    const pend = xs.filter(x => !/complet/i.test(estadoDe(x))), hechos = xs.filter(x => /complet/i.test(estadoDe(x)));
+    const lista = pestana === "pend" ? pend : hechos.slice(0, 50);
+    const yaClasif = x => /comprobante|receipt/i.test(estadoDe(x)) && !borrador[idDe(x)];
+    const listos = pend.filter(x => !yaClasif(x) && listoPara(x)).length;
+    // No repintar mientras escribe (se pierde el cursor)
+    const enfocado = document.activeElement && sec.contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName);
+    if (enfocado) return;
+    sec.innerHTML = "<h2>" + L("Por revisar", "For review") + '</h2><p class="qb-sub">' + L("Revisa cada cargo de tu tarjeta: ponle cuenta, centro, concepto y comprobante, y dale Aceptar.", "Review each card charge: add the account, cost center, memo and receipt, then click Accept.") + "</p>"
+      + '<div class="qb-tabs"><button type="button" data-tab="pend" class="' + (pestana === "pend" ? "on" : "") + '">' + L("Por revisar", "For review") + " (" + pend.length + ')</button><button type="button" data-tab="hechos" class="' + (pestana === "hechos" ? "on" : "") + '">' + L("Revisados", "Reviewed") + " (" + hechos.length + ")</button>"
+      + (pestana === "pend" && listos > 1 ? '<button type="button" class="qb-accion todos" data-todos="1">✓ ' + L("Aceptar los {n} listos", "Accept the {n} ready").replace("{n}", listos) + "</button>" : "") + "</div>"
+      + (pestana === "pend" && lista.length
+        ? (() => { const solo = lista.filter(x => /comprobante|receipt/i.test(estadoDe(x)) && !borrador[idDe(x)]), clas = lista.filter(x => !solo.includes(x));
+            return clas.map(filaRevisar).join("") + (solo.length ? '<h3 class="qb-sep">📎 ' + L("Solo les falta el comprobante", "Only the receipt is missing") + " (" + solo.length + ")</h3>" + solo.map(filaRevisar).join("") : ""); })()
+        : lista.length ? lista.map(filaRevisar).join("") : '<div class="qb-vacio">🎉 ' + (pestana === "pend" ? L("¡No tienes cargos por revisar!", "You have no charges to review!") : L("Todavía no hay cargos revisados.", "No reviewed charges yet.")) + "</div>");
+  }
+  async function aceptar(div) {
+    const xs = datos().expenses || [], x = xs[Number(div.dataset.i)]; if (!x) return;
+    const b = borrador[idDe(x)] || {};
+    ["concept", "account", "center"].forEach(c => { if (c in b) x[c] = b[c]; });
+    if (x.center) x.centerSplits = [];
+    x.status = (!x.concept || !x.account || !(typeof hasCenter === "function" ? hasCenter(x) : x.center)) ? "Pendiente de clasificar" : "Completo";
+    const btn = div.querySelector("[data-aceptar]"); if (btn) { btn.disabled = true; btn.textContent = L("Guardando…", "Saving…"); }
+    try { if (window.guardarGastoEmpleado) await window.guardarGastoEmpleado(x); delete borrador[idDe(x)]; }
+    catch (e) { console.error(e); alert(L("No se pudo guardar. Inténtalo de nuevo.", "Could not save. Please try again.")); if (btn) { btn.disabled = false; btn.textContent = L("Aceptar", "Accept"); } return; }
+    div.classList.add("aceptado");
+    setTimeout(() => { navRevisar(); pintarRevisar(); }, 350);
+  }
+  document.addEventListener("input", e => {
+    const div = e.target.closest && e.target.closest("#qbRevisar .qb-rev"); if (!div || !e.target.dataset.c) return;
+    const x = (datos().expenses || [])[Number(div.dataset.i)]; if (!x) return;
+    (borrador[idDe(x)] = borrador[idDe(x)] || {})[e.target.dataset.c] = e.target.value;
+    const listo = listoPara(x); div.classList.toggle("listo", !!listo);
+    const btn = div.querySelector("[data-aceptar]"); if (btn) btn.disabled = !listo;
+    const falta = [!valor(x, "account") && L("cuenta", "account"), !(valor(x, "center") || dividido(x)) && L("centro", "center"), !valor(x, "concept").trim() && L("concepto", "memo")].filter(Boolean);
+    const ft = div.querySelector(".falta"); if (ft) ft.textContent = falta.length ? L("Falta: ", "Missing: ") + falta.join(", ") : (sinComp(x) ? L("Listo · sin comprobante todavía", "Ready · no receipt yet") : "");
+  });
+  document.addEventListener("change", e => { if (e.target.closest && e.target.closest("#qbRevisar") && e.target.dataset.c) e.target.dispatchEvent(new Event("input", { bubbles: true })); });
+  document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.dataset && e.target.dataset.c === "concept") { const d = e.target.closest(".qb-rev"); const b = d && d.querySelector("[data-aceptar]"); if (b && !b.disabled) { e.preventDefault(); aceptar(d); } } });
+  document.addEventListener("click", async e => {
+    const sec = document.getElementById("qbRevisar"); if (!sec || !sec.contains(e.target)) return;
+    const t = e.target.closest("[data-tab],[data-aceptar],[data-todos],[data-dividir]"); if (!t) return;
+    if (t.dataset.tab) { pestana = t.dataset.tab; pintarRevisar(); }
+    else if (t.dataset.aceptar) aceptar(t.closest(".qb-rev"));
+    else if (t.dataset.todos) { t.disabled = true; for (const d of [...sec.querySelectorAll(".qb-rev.listo")].filter(d => d.querySelector("[data-aceptar]"))) await aceptar(d); }
+    else if (t.dataset.dividir) { irA("gastos"); setTimeout(() => window.employeeOpenSplits && window.employeeOpenSplits(Number(t.dataset.dividir)), 100); }
+  });
 
   // ---------- Etiquetas de estado en "Mis gastos" ----------
   function etiquetas() {
@@ -152,11 +259,17 @@
   function aplicar() {
     if (pintando) return; pintando = true;
     try {
-      const on = esEmp();
-      document.body.classList.toggle("qb-emp", on);
-      if (!on) { const n = document.getElementById("qbNuevo"); if (n) n.remove(); return; }
+      // El estilo QuickBooks es para todos (empleados, jefes y administrador);
+      // el "+ Nuevo", el Inicio con tarjetas y "Por revisar" son de la vista del empleado
+      const conSesion = !!sesion() && document.getElementById("appShell")?.style.display !== "none";
+      document.body.classList.toggle("qb-emp", conSesion);
+      document.body.classList.toggle("qb-admin", conSesion && !esEmp());
+      etiquetas();
+      if (!esEmp()) { ["qbNuevo", "qbNavRevisar"].forEach(id => { const n = document.getElementById(id); if (n) n.remove(); }); return; }
       instalarNuevo();
+      navRevisar();
       if (document.getElementById("employeeHome")?.classList.contains("active")) pintarInicio();
+      if (document.getElementById("qbRevisar")?.classList.contains("active")) pintarRevisar();
       etiquetas();
     } finally { pintando = false; }
   }
@@ -164,10 +277,12 @@
   if (prevRender) window.render = render = function () { prevRender.apply(this, arguments); aplicar(); };
   const prevShow = window.showEmployeePage;
   if (prevShow) window.showEmployeePage = function (id, b) { prevShow(id, b); aplicar(); if (id === "employeeHome") pintarInicio(); };
+  const prevOpen = window.openApp;
+  if (typeof prevOpen === "function") window.openApp = async function () { const r = await prevOpen.apply(this, arguments); aplicar(); return r; };
   const prevRole = window.applyRoleUI;
   if (prevRole) window.applyRoleUI = function (ses) { prevRole(ses); aplicar(); };
   // Al cambiar la tabla de gastos (se vuelve a pintar seguido) se ponen las etiquetas
-  const obs = new MutationObserver(() => { if (esEmp()) etiquetas(); });
+  const obs = new MutationObserver(() => { if (sesion()) etiquetas(); });
   const vigilar = () => { const t = document.getElementById("expenses"); if (t) obs.observe(t, { childList: true }); };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => { vigilar(); aplicar(); }); else { vigilar(); aplicar(); }
 })();

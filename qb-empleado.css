@@ -1,6 +1,5 @@
-/* Vista del EMPLEADO al estilo QuickBooks (Parte 1: apariencia y menú).
-   Solo aplica cuando el body tiene la clase "qb-emp" (sesión de empleado o jefe).
-   El administrador sigue viendo el tema de siempre. */
+/* Estilo QuickBooks para todo el sistema (empleado, jefe y administrador).
+   Aplica cuando el body tiene la clase "qb-emp" (cualquier sesión abierta); "qb-admin" = administrador. */
 body.qb-emp{
   --qb-verde:#2CA01C; --qb-verde-osc:#108000; --qb-verde-suave:#E8F5E5;
   --qb-lateral:#21262B; --qb-lateral-2:#2D3338; --qb-fondo:#F4F5F8; --qb-linea:#E3E5E8;
@@ -86,3 +85,47 @@ body.qb-emp tbody tr:hover td{background:#F8F9FA}
   .qb-fila{grid-template-columns:70px 1fr auto}
   .qb-fila .qb-pill{display:none}
 }
+
+/* Administrador: su menú tiene más opciones → un poco más compacto */
+body.qb-admin nav button{padding:9px 14px;font-size:14px}
+body.qb-emp nav{min-height:calc(100vh - 64px)}
+@media (max-width:760px){ body.qb-emp nav{min-height:0} }
+
+/* Parte 2: bandeja "Por revisar" */
+.qb-badge{display:inline-block;min-width:20px;padding:1px 7px;margin-left:6px;border-radius:10px;background:#F2A900;color:#21262B;font-size:12px;font-weight:800;text-align:center}
+.qb-revisar .qb-sub{color:var(--qb-texto-2);margin:0 0 14px}
+.qb-tabs{display:flex;gap:6px;align-items:center;border-bottom:1px solid var(--qb-linea);margin-bottom:14px;flex-wrap:wrap}
+.qb-tabs button{border:0;background:transparent;padding:10px 14px;font-weight:600;color:var(--qb-texto-2);border-bottom:3px solid transparent;cursor:pointer}
+.qb-tabs button.on{color:var(--qb-texto);border-bottom-color:var(--qb-verde)}
+.qb-tabs .todos{margin-left:auto;border:1px solid var(--qb-verde) !important;border-radius:18px !important;color:var(--qb-verde-osc) !important;padding:7px 14px !important}
+.qb-rev{background:#fff;border:1px solid var(--qb-linea);border-left:4px solid #F2A900;border-radius:8px;margin-bottom:12px;box-shadow:0 1px 3px rgba(0,0,0,.05);transition:opacity .3s,transform .3s}
+.qb-rev.listo{border-left-color:var(--qb-verde)}
+.qb-rev.aceptado{opacity:0;transform:translateX(30px)}
+.qb-rev-top{display:grid;grid-template-columns:60px 1fr auto auto;gap:12px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--qb-linea)}
+.qb-rev-top .f{color:var(--qb-texto-2);font-size:13px}.qb-rev-top .com{font-size:15px}.qb-rev-top .m{font-weight:700;font-size:16px}
+.qb-rev-campos{display:grid;grid-template-columns:1fr 1fr;gap:12px 16px;padding:14px 16px}
+.qb-rev-campos label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;color:var(--qb-texto-2);text-transform:uppercase;letter-spacing:.03em}
+.qb-rev-campos label.ancho{grid-column:1 / -1}
+.qb-rev-campos select,.qb-rev-campos input{font-size:14px;padding:8px 10px;text-transform:none;letter-spacing:0;font-weight:400;color:var(--qb-texto)}
+.qb-rev-campos .comp{display:flex;flex-direction:column;gap:4px}
+.qb-rev-campos .comp .lbl{font-size:12px;font-weight:700;color:var(--qb-texto-2);text-transform:uppercase;letter-spacing:.03em}
+.qb-rev-campos .acc{display:flex;align-items:flex-end;justify-content:flex-end;gap:12px}
+.qb-rev-campos .falta{font-size:13px;color:#8A5A00}
+.qb-aceptar{border:0;border-radius:20px;background:var(--qb-verde);color:#fff;font-weight:700;padding:10px 26px;cursor:pointer;font-size:15px}
+.qb-aceptar:hover{background:var(--qb-verde-osc)}
+.qb-aceptar:disabled{background:#C9CBD0;cursor:not-allowed}
+.qb-link{border:0;background:none;color:var(--qb-verde-osc);font-weight:700;cursor:pointer;padding:2px 0;text-align:left;text-transform:none;letter-spacing:0}
+.qb-rev-resumen{padding:10px 16px;color:var(--qb-texto-2);font-size:13px}
+.qb-vacio{background:#fff;border:1px dashed var(--qb-linea);border-radius:8px;padding:40px;text-align:center;font-size:16px;color:var(--qb-texto-2)}
+@media (max-width:760px){
+  .qb-rev-top{grid-template-columns:50px 1fr auto}
+  .qb-rev-top .qb-pill{display:none}
+  .qb-rev-campos{grid-template-columns:1fr}
+  .qb-rev-campos .acc{justify-content:space-between}
+  .qb-tabs .todos{margin-left:0}
+}
+.qb-sep{font-size:15px;color:var(--qb-texto);margin:22px 0 10px}
+.qb-rev-solo{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 16px;flex-wrap:wrap}
+.qb-rev-solo .qb-rev-resumen{padding:0}
+body.qb-emp .layout > main{min-width:0;flex:1 1 auto}
+body.qb-emp main .box{overflow-x:auto}
