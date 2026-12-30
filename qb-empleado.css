@@ -1,0 +1,88 @@
+/* Vista del EMPLEADO al estilo QuickBooks (Parte 1: apariencia y menú).
+   Solo aplica cuando el body tiene la clase "qb-emp" (sesión de empleado o jefe).
+   El administrador sigue viendo el tema de siempre. */
+body.qb-emp{
+  --qb-verde:#2CA01C; --qb-verde-osc:#108000; --qb-verde-suave:#E8F5E5;
+  --qb-lateral:#21262B; --qb-lateral-2:#2D3338; --qb-fondo:#F4F5F8; --qb-linea:#E3E5E8;
+  --qb-texto:#393A3D; --qb-texto-2:#6B6C72;
+  background:var(--qb-fondo); color:var(--qb-texto);
+}
+
+/* Barra superior: blanca y limpia */
+body.qb-emp header.topbar{background:#fff;color:var(--qb-texto);border-bottom:1px solid var(--qb-linea);box-shadow:0 1px 2px rgba(0,0,0,.04)}
+body.qb-emp header.topbar b{color:var(--qb-verde-osc);font-weight:700}
+body.qb-emp header .logout{color:var(--qb-texto);border-color:#C9CBD0;background:#fff}
+body.qb-emp header .logout:hover{background:var(--qb-fondo)}
+
+/* Menú lateral oscuro */
+body.qb-emp nav{background:var(--qb-lateral);border-right:0;padding:14px 10px;min-width:220px}
+body.qb-emp nav button{color:#E4E6E8;background:transparent;border:0;border-left:4px solid transparent;border-radius:0 6px 6px 0;padding:11px 14px;font-size:15px;font-weight:500;text-align:left;margin:2px 0}
+body.qb-emp nav button:hover{background:var(--qb-lateral-2);color:#fff;font-weight:500}
+body.qb-emp nav button.active{background:var(--qb-lateral-2);color:#fff;font-weight:700;border-left-color:var(--qb-verde)}
+
+/* Botón "+ Nuevo" */
+.qb-nuevo{position:relative;margin:0 4px 14px}
+.qb-nuevo > button.qb-nuevo-btn{width:100%;border:0;border-radius:22px;background:var(--qb-verde);color:#fff;font-weight:700;font-size:15px;padding:11px 16px;cursor:pointer;text-align:center;border-left:0}
+body.qb-emp nav .qb-nuevo > button.qb-nuevo-btn:hover{background:var(--qb-verde-osc);color:#fff}
+.qb-nuevo-menu{position:absolute;left:0;top:calc(100% + 6px);z-index:30;min-width:240px;background:#fff;border-radius:8px;box-shadow:0 8px 28px rgba(0,0,0,.22);padding:6px;display:none}
+.qb-nuevo.abierto .qb-nuevo-menu{display:block}
+body.qb-emp nav .qb-nuevo-menu button{color:var(--qb-texto);border-left:0;border-radius:6px;width:100%;font-weight:500;padding:10px 12px}
+body.qb-emp nav .qb-nuevo-menu button:hover{background:var(--qb-verde-suave);color:var(--qb-texto)}
+
+/* Contenido */
+body.qb-emp main{background:var(--qb-fondo)}
+body.qb-emp main h2{color:var(--qb-texto);font-weight:700}
+body.qb-emp .box,body.qb-emp .card{background:#fff;border:1px solid var(--qb-linea);border-radius:8px;box-shadow:0 1px 3px rgba(0,0,0,.05)}
+body.qb-emp button.primary{background:var(--qb-verde);border-radius:20px;font-weight:600}
+body.qb-emp button.primary:hover{background:var(--qb-verde-osc)}
+body.qb-emp input:focus,body.qb-emp select:focus{outline:2px solid var(--qb-verde);border-color:var(--qb-verde)}
+
+/* Tablas más limpias */
+body.qb-emp th{background:var(--qb-fondo);color:var(--qb-texto-2);font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.03em;border-bottom:1px solid var(--qb-linea)}
+body.qb-emp td{padding-top:12px;padding-bottom:12px;border-bottom:1px solid var(--qb-linea)}
+body.qb-emp tbody tr:hover td{background:#F8F9FA}
+
+/* Etiquetas de estado */
+.qb-pill{display:inline-block;padding:3px 10px;border-radius:12px;font-size:12px;font-weight:700;white-space:nowrap}
+.qb-pill.ok{background:var(--qb-verde-suave,#E8F5E5);color:#1F7A14}
+.qb-pill.pend{background:#FFF4DE;color:#8A5A00}
+.qb-pill.mal{background:#FDE8E8;color:#A12B2B}
+.qb-pill.gris{background:#EEF0F2;color:#55585E}
+
+/* Inicio */
+.qb-home h2{margin:4px 0 2px}
+.qb-home .qb-sub{color:var(--qb-texto-2);margin:0 0 18px}
+.qb-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:16px;margin-bottom:18px}
+.qb-card{background:#fff;border:1px solid var(--qb-linea);border-radius:8px;padding:18px;box-shadow:0 1px 3px rgba(0,0,0,.05);display:flex;flex-direction:column;gap:8px}
+.qb-card h3{margin:0;font-size:13px;font-weight:700;color:var(--qb-texto-2);text-transform:uppercase;letter-spacing:.04em}
+.qb-card .qb-grande{font-size:30px;font-weight:700;color:var(--qb-texto);line-height:1.1}
+.qb-card .qb-chico{font-size:13px;color:var(--qb-texto-2)}
+.qb-card .qb-accion{margin-top:auto;align-self:flex-start;border:1px solid var(--qb-verde);background:#fff;color:var(--qb-verde-osc);border-radius:18px;padding:7px 14px;font-weight:700;cursor:pointer}
+.qb-card .qb-accion:hover{background:var(--qb-verde-suave)}
+.qb-card.alerta{border-top:4px solid #F2A900}
+.qb-card.bien{border-top:4px solid var(--qb-verde)}
+.qb-barras{display:flex;flex-direction:column;gap:6px;margin-top:4px}
+.qb-barra{display:grid;grid-template-columns:1fr auto;gap:2px 8px;font-size:12px;color:var(--qb-texto)}
+.qb-barra .pista{grid-column:1 / -1;height:7px;background:#EEF0F2;border-radius:4px;overflow:hidden}
+.qb-barra .pista span{display:block;height:100%;background:var(--qb-verde);border-radius:4px}
+.qb-lista{background:#fff;border:1px solid var(--qb-linea);border-radius:8px;box-shadow:0 1px 3px rgba(0,0,0,.05)}
+.qb-lista h3{margin:0;padding:14px 18px;border-bottom:1px solid var(--qb-linea);font-size:16px;color:var(--qb-texto)}
+.qb-fila{display:grid;grid-template-columns:90px 1fr auto auto;gap:12px;align-items:center;padding:11px 18px;border-bottom:1px solid var(--qb-linea);cursor:pointer}
+.qb-fila:last-child{border-bottom:0}
+.qb-fila:hover{background:#F8F9FA}
+.qb-fila .f{color:var(--qb-texto-2);font-size:13px}
+.qb-fila .m{font-weight:700;text-align:right}
+
+/* Celular: menú abajo y botón + flotante */
+@media (max-width:760px){
+  body.qb-emp nav{position:fixed;left:0;right:0;bottom:0;top:auto;z-index:40;display:flex;flex-direction:row;justify-content:space-around;min-width:0;padding:4px 2px;border-top:1px solid #000;overflow-x:auto}
+  body.qb-emp nav button{border-left:0;border-top:3px solid transparent;border-radius:0;padding:8px 6px;font-size:12px;text-align:center;flex:1 1 0;margin:0}
+  body.qb-emp nav button.active{border-left:0;border-top-color:var(--qb-verde)}
+  body.qb-emp main{padding-bottom:84px}
+  body.qb-emp .qb-nuevo{position:fixed;right:16px;bottom:72px;margin:0;z-index:41}
+  body.qb-emp .qb-nuevo > button.qb-nuevo-btn{width:56px;height:56px;border-radius:50%;padding:0;font-size:28px;box-shadow:0 4px 14px rgba(0,0,0,.3)}
+  body.qb-emp .qb-nuevo > button.qb-nuevo-btn .txt{display:none}
+  body.qb-emp .qb-nuevo-menu{left:auto;right:0;top:auto;bottom:calc(100% + 8px)}
+  .qb-fila{grid-template-columns:70px 1fr auto}
+  .qb-fila .qb-pill{display:none}
+}
