@@ -35,6 +35,8 @@
   }
   const acciones = {
     comprobante() {
+      // Abre "Por revisar" y el selector de archivos (puede escoger varios)
+      if (typeof abrirRevisar === "function" && sesion()?.employee) { pestana = "pend"; abrirRevisar(); document.getElementById("qbArchivos")?.click(); return; }
       irA("gastos");
       const fila = [...document.querySelectorAll("#expenses tr")].find(tr => tr.querySelector('input[type="file"]') && /pendiente|pending|sin comprobante|upload/i.test(tr.textContent));
       const inp = (fila || document).querySelector('#expenses input[type="file"]');
@@ -194,7 +196,7 @@
         : '<div class="qb-rev-resumen">' + h(x.account || "") + " · " + h(dividido(x) ? L("Dividido", "Split") : (x.center || "")) + " · " + h(x.concept || "") + "</div>")
       + "</div>";
   }
-  function pintarRevisar() {
+  function pintarRevisar(forzar) {
     const sec = seccionRevisar(); if (!sec.classList.contains("active")) return;
     const xs = (datos().expenses || []).slice().sort((a, b) => (fecha(b.date) || 0) - (fecha(a.date) || 0));
     const pend = xs.filter(x => !/complet/i.test(estadoDe(x))), hechos = xs.filter(x => /complet/i.test(estadoDe(x)));
@@ -203,15 +205,129 @@
     const listos = pend.filter(x => !yaClasif(x) && listoPara(x)).length;
     // No repintar mientras escribe (se pierde el cursor)
     const enfocado = document.activeElement && sec.contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName);
-    if (enfocado) return;
+    if (enfocado && !forzar) return;
     sec.innerHTML = "<h2>" + L("Por revisar", "For review") + '</h2><p class="qb-sub">' + L("Revisa cada cargo de tu tarjeta: ponle cuenta, centro, concepto y comprobante, y dale Aceptar.", "Review each card charge: add the account, cost center, memo and receipt, then click Accept.") + "</p>"
       + '<div class="qb-tabs"><button type="button" data-tab="pend" class="' + (pestana === "pend" ? "on" : "") + '">' + L("Por revisar", "For review") + " (" + pend.length + ')</button><button type="button" data-tab="hechos" class="' + (pestana === "hechos" ? "on" : "") + '">' + L("Revisados", "Reviewed") + " (" + hechos.length + ")</button>"
       + (pestana === "pend" && listos > 1 ? '<button type="button" class="qb-accion todos" data-todos="1">✓ ' + L("Aceptar los {n} listos", "Accept the {n} ready").replace("{n}", listos) + "</button>" : "") + "</div>"
+      + (pestana === "pend" ? zonaComprobantes() : "")
       + (pestana === "pend" && lista.length
         ? (() => { const solo = lista.filter(x => /comprobante|receipt/i.test(estadoDe(x)) && !borrador[idDe(x)]), clas = lista.filter(x => !solo.includes(x));
             return clas.map(filaRevisar).join("") + (solo.length ? '<h3 class="qb-sep">📎 ' + L("Solo les falta el comprobante", "Only the receipt is missing") + " (" + solo.length + ")</h3>" + solo.map(filaRevisar).join("") : ""); })()
         : lista.length ? lista.map(filaRevisar).join("") : '<div class="qb-vacio">🎉 ' + (pestana === "pend" ? L("¡No tienes cargos por revisar!", "You have no charges to review!") : L("Todavía no hay cargos revisados.", "No reviewed charges yet.")) + "</div>");
   }
+  // ---------- Parte 3: subir varios comprobantes y ligarlos solos ----------
+  // Se lee el texto de cada PDF (monto, fecha y comercio) y se sugiere el cargo que coincide.
+  // Las fotos no se pueden leer: se escoge el cargo de la lista. El empleado siempre confirma.
+  const archivos = [];   // { id, file, nombre, montos, fechas, texto, sugerido, elegido, estado }
+  let pdfjs = null;
+  function cargarPdfJs() {
+    if (pdfjs) return pdfjs;
+    pdfjs = new Promise((ok, mal) => {
+      if (window.pdfjsLib) return ok(window.pdfjsLib);
+      const sc = document.createElement("script");
+      sc.src = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
+      sc.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"; ok(window.pdfjsLib); };
+      sc.onerror = () => { pdfjs = null; mal(new Error("pdf.js")); };
+      document.head.appendChild(sc);
+    });
+    return pdfjs;
+  }
+  async function textoPdf(file) {
+    try {
+      const lib = await cargarPdfJs();
+      const doc = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+      let t = "";
+      for (let n = 1; n <= Math.min(doc.numPages, 3); n++) { const c = await (await doc.getPage(n)).getTextContent(); t += " " + c.items.map(it => it.str).join(" "); }
+      return t;
+    } catch (e) { return ""; }
+  }
+  const MESES = { jan: 0, ene: 0, feb: 1, mar: 2, apr: 3, abr: 3, may: 4, jun: 5, jul: 6, aug: 7, ago: 7, sep: 8, oct: 9, nov: 10, dec: 11, dic: 11 };
+  function leerDatos(texto) {
+    const t = String(texto || "");
+    const montos = [...new Set([...t.matchAll(/(?:\$|USD)?\s?(\d{1,3}(?:,\d{3})+|\d+)\.(\d{2})(?!\d)/g)].map(m => Number(m[1].replace(/,/g, "") + "." + m[2])).filter(n => n > 0 && n < 1e6))];
+    const fechas = [];
+    for (const m of t.matchAll(/\b(\d{1,2})[\/-](\d{1,2})[\/-](\d{2,4})\b/g)) fechas.push(new Date(+m[3] < 100 ? 2000 + +m[3] : +m[3], +m[1] - 1, +m[2]));
+    for (const m of t.matchAll(/\b(\d{4})-(\d{2})-(\d{2})\b/g)) fechas.push(new Date(+m[1], +m[2] - 1, +m[3]));
+    for (const m of t.matchAll(/\b([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})\b/g)) { const k = m[1].toLowerCase(); if (k in MESES) fechas.push(new Date(+m[3], MESES[k], +m[2])); }
+    for (const m of t.matchAll(/\b(\d{1,2})[\s-]([A-Za-z]{3})[a-z]*[\s-](\d{4})\b/g)) { const k = m[2].toLowerCase(); if (k in MESES) fechas.push(new Date(+m[3], MESES[k], +m[1])); }
+    return { montos, fechas: fechas.filter(d => !isNaN(d) && d.getFullYear() > 2000) };
+  }
+  // ¿Qué tan bien coincide un archivo con un cargo? (monto exacto pesa más; luego fecha y comercio)
+  function puntaje(a, x) {
+    let p = 0; const imp = Number(x.amount || 0);
+    if (a.montos.some(m => Math.abs(m - imp) < 0.005)) p += 60;
+    const d = fecha(x.date);
+    if (d && a.fechas.length) { const dif = Math.min(...a.fechas.map(f => Math.abs(f - d) / 864e5)); if (dif <= 3) p += 25; else if (dif <= 10) p += 10; }
+    const com = String(x.supplier || x.merchant || "").toLowerCase().replace(/[^a-z0-9& ]/g, " ").split(/\s+/).filter(w => w.length >= 3 && !/^(inc|llc|the|com|www|pos|tst|sq)$/.test(w));
+    const txt = (a.texto + " " + a.nombre).toLowerCase();
+    if (com.some(w => txt.includes(w))) p += 20;
+    return p;
+  }
+  function candidatos() { return (datos().expenses || []).filter(x => sinComp(x)); }
+  function sugerir() {
+    const usados = new Set(archivos.filter(a => a.estado === "ligado").map(a => a.elegido));
+    archivos.filter(a => a.estado === "listo").forEach(a => {
+      const opciones = candidatos().filter(x => !usados.has(idDe(x)) || a.elegido === idDe(x)).map(x => ({ x, p: puntaje(a, x) })).sort((p1, p2) => p2.p - p1.p);
+      a.sugerido = opciones[0] && opciones[0].p >= 60 ? idDe(opciones[0].x) : "";
+      if (!a.tocado) a.elegido = a.sugerido;
+    });
+  }
+  function zonaComprobantes() {
+    const cands = candidatos();
+    const filas = archivos.filter(a => a.estado !== "ligado").map(a => {
+      const sug = cands.find(x => idDe(x) === a.sugerido);
+      const info = a.estado === "leyendo" ? L("Leyendo…", "Reading…")
+        : (a.montos.length ? L("Montos: ", "Amounts: ") + a.montos.slice(0, 4).map(dinero).join(", ") : (a.esFoto ? L("Foto: escoge el cargo", "Photo: choose the charge") : L("No se pudo leer el monto", "Could not read the amount")));
+      return '<div class="qb-arch" data-a="' + a.id + '"><div class="qb-arch-n">📄 <b>' + h(a.nombre) + '</b><span class="f">' + h(info) + "</span></div>"
+        + (a.estado === "leyendo" ? "" : '<div class="qb-arch-c">' + (sug ? '<span class="qb-pill ok">✓ ' + L("Coincide", "Match") + "</span> " : (a.montos.length ? '<span class="qb-pill pend">' + L("Sin coincidencia", "No match") + "</span> " : ""))
+          + '<select data-elegir="' + a.id + '"><option value="">' + L("Escoge el cargo…", "Choose the charge…") + "</option>"
+          + cands.map(x => '<option value="' + h(idDe(x)) + '"' + (a.elegido === idDe(x) ? " selected" : "") + ">" + h(mmdd(fecha(x.date))) + " · " + h(x.supplier || x.merchant || "") + " · " + dinero(x.amount) + "</option>").join("")
+          + '</select><button type="button" class="qb-aceptar chico" data-ligar="' + a.id + '"' + (a.elegido ? "" : " disabled") + ">" + (a.estado === "subiendo" ? L("Subiendo…", "Uploading…") : L("Ligar", "Attach")) + '</button><button type="button" class="qb-link" data-quitar-a="' + a.id + '">' + L("Quitar", "Remove") + "</button></div>")
+        + "</div>";
+    }).join("");
+    return '<div class="qb-zona" id="qbZona"><input type="file" id="qbArchivos" multiple accept="application/pdf,.pdf,image/*" hidden>'
+      + '<div class="qb-drop" data-elegir-archivos="1">📎 <b>' + L("Sube tus comprobantes aquí", "Drop your receipts here") + "</b><br><span>" + L("Arrastra varios PDF o fotos, o haz clic para escogerlos. El sistema busca a qué cargo va cada uno.", "Drag several PDFs or photos, or click to choose them. The system finds the charge for each one.") + "</span></div>"
+      + filas + "</div>";
+  }
+  async function agregarArchivos(lista) {
+    for (const file of lista) {
+      const a = { id: "a" + Date.now() + Math.random().toString(36).slice(2, 6), file, nombre: file.name, montos: [], fechas: [], texto: "", estado: "leyendo", esFoto: /^image\//.test(file.type) };
+      archivos.push(a);
+    }
+    pintarRevisar(true);
+    for (const a of archivos.filter(x => x.estado === "leyendo")) {
+      a.texto = a.esFoto ? "" : await textoPdf(a.file);
+      const d = leerDatos(a.texto + " " + a.nombre.replace(/_/g, " "));
+      a.montos = d.montos; a.fechas = d.fechas; a.estado = "listo";
+    }
+    sugerir(); pintarRevisar(true);
+  }
+  async function ligar(a) {
+    const xs = datos().expenses || [], i = xs.findIndex(x => idDe(x) === a.elegido);
+    if (i < 0 || !window.uploadReceipt) return;
+    a.estado = "subiendo"; pintarRevisar(true);
+    const dt = new DataTransfer(); dt.items.add(a.file);
+    const inp = document.createElement("input"); inp.type = "file"; inp.files = dt.files;
+    try { await window.uploadReceipt(i, inp); } catch (e) { console.error(e); }
+    if (sinComp(xs[i])) { a.estado = "listo"; alert(L("No se pudo subir ", "Could not upload ") + a.nombre); }
+    else a.estado = "ligado";
+    sugerir(); navRevisar(); pintarRevisar(true);
+  }
+  document.addEventListener("click", e => {
+    if (e.target.closest && e.target.closest("[data-elegir-archivos]")) document.getElementById("qbArchivos")?.click();
+    const lg = e.target.closest && e.target.closest("[data-ligar]");
+    if (lg) { const a = archivos.find(x => x.id === lg.dataset.ligar); if (a && a.elegido) ligar(a); }
+    const qa = e.target.closest && e.target.closest("[data-quitar-a]");
+    if (qa) { const k = archivos.findIndex(x => x.id === qa.dataset.quitarA); if (k >= 0) archivos.splice(k, 1); pintarRevisar(true); }
+  });
+  document.addEventListener("change", e => {
+    if (e.target.id === "qbArchivos" && e.target.files.length) { agregarArchivos([...e.target.files]); e.target.value = ""; }
+    if (e.target.dataset && e.target.dataset.elegir) { const a = archivos.find(x => x.id === e.target.dataset.elegir); if (a) { a.elegido = e.target.value; a.tocado = true; pintarRevisar(true); } }
+  });
+  document.addEventListener("dragover", e => { if (e.target.closest && e.target.closest("#qbZona")) { e.preventDefault(); document.getElementById("qbZona").classList.add("encima"); } });
+  document.addEventListener("dragleave", e => { if (e.target.closest && e.target.closest("#qbZona")) document.getElementById("qbZona")?.classList.remove("encima"); });
+  document.addEventListener("drop", e => { if (e.target.closest && e.target.closest("#qbZona")) { e.preventDefault(); document.getElementById("qbZona")?.classList.remove("encima"); if (e.dataTransfer.files.length) agregarArchivos([...e.dataTransfer.files]); } });
+
   async function aceptar(div) {
     const xs = datos().expenses || [], x = xs[Number(div.dataset.i)]; if (!x) return;
     const b = borrador[idDe(x)] || {};

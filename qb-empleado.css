@@ -129,3 +129,15 @@ body.qb-emp nav{min-height:calc(100vh - 64px)}
 .qb-rev-solo .qb-rev-resumen{padding:0}
 body.qb-emp .layout > main{min-width:0;flex:1 1 auto}
 body.qb-emp main .box{overflow-x:auto}
+
+/* Parte 3: subir varios comprobantes */
+.qb-zona{margin:0 0 18px}
+.qb-drop{border:2px dashed #B7D9B0;background:#F6FBF5;border-radius:10px;padding:18px;text-align:center;cursor:pointer;color:var(--qb-texto)}
+.qb-drop span{font-size:13px;color:var(--qb-texto-2)}
+.qb-zona.encima .qb-drop{border-color:var(--qb-verde);background:var(--qb-verde-suave)}
+.qb-arch{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;background:#fff;border:1px solid var(--qb-linea);border-radius:8px;padding:10px 14px;margin-top:8px}
+.qb-arch-n{display:flex;flex-direction:column;gap:2px;min-width:200px}
+.qb-arch-n .f{font-size:12px;color:var(--qb-texto-2)}
+.qb-arch-c{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.qb-arch-c select{max-width:320px;padding:7px 8px}
+.qb-aceptar.chico{padding:7px 16px;font-size:14px}
